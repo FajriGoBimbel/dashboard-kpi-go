@@ -1,0 +1,681 @@
+import type {
+  Iteration,
+  KpiTarget,
+  Member,
+  PrReview,
+  StatusCategory,
+  StatusHistory,
+  StatusMapping,
+  Team,
+  WorkItem,
+} from '../db/types'
+import { round2 } from './storyPoint'
+import { addDaysStr, dayStartIso, diffDaysStr, hoursBetween, localDate, weekStart } from './time'
+
+/** KPI Engine: fungsi murni, tanpa akses DB/UI (PRD §3.4, §3.8). */
+
+export interface KpiData {
+  items: WorkItem[]
+  history: StatusHistory[]
+  reviews: PrReview[]
+  iterations: Iteration[]
+  mappings: StatusMapping[]
+  teams: Team[]
+  targets: KpiTarget[]
+  members: Member[]
+}
+
+export interface Filters {
+  projectIds: string[]
+  iterationId: string | null
+  teamId: string | null
+  memberId: string | null
+  categories: string[]
+  labels: string[]
+  from: string // YYYY-MM-DD inklusif
+  to: string // YYYY-MM-DD inklusif
+}
+
+export interface Stats {
+  n: number
+  mean: number | null
+  median: number | null
+  p85: number | null
+}
+
+export type KpiKey =
+  | 'total_sp_done'
+  | 'velocity'
+  | 'sprint_completion'
+  | 'throughput'
+  | 'cycle_time'
+  | 'lead_time'
+  | 'wip'
+  | 'overdue_rate'
+  | 'pr_review_time'
+  | 'pr_merge_time'
+  | 'reopen_bug_rate'
+  | 'data_completeness'
+
+export interface KpiValue {
+  key: KpiKey
+  value: number | null
+  previous: number | null
+  unit: 'sp' | 'items' | 'days' | 'hours' | 'percent'
+  stats?: Stats
+  /** Item penyusun (drill-down, FR-08). */
+  itemIds: string[]
+  /** Item dikecualikan karena data kurang. */
+  excluded?: number
+  /** Jumlah item berbasis transisi `observed` (perkiraan). */
+  estimated?: number
+  /** Item SP incomplete/unmapped yang tidak ikut dihitung. */
+  spIncomplete?: number
+  note?: string
+  target?: { value: number; comparator: 'gte' | 'lte'; met: boolean }
+}
+
+export const KPI_META: Record<KpiKey, { label: string; description: string; better: 'higher' | 'lower' }> = {
+  total_sp_done: { label: 'Total SP Done', description: 'Jumlah Story Point item yang Done pada periode', better: 'higher' },
+  velocity: { label: 'Velocity', description: 'Rata-rata SP Done per sprint (3 sprint selesai terakhir, atau sprint terpilih)', better: 'higher' },
+  sprint_completion: { label: 'Sprint Completion', description: 'SP Done dibagi total SP yang direncanakan pada sprint', better: 'higher' },
+  throughput: { label: 'Throughput', description: 'Jumlah item yang masuk Done pada periode', better: 'higher' },
+  cycle_time: { label: 'Cycle Time (median)', description: 'Waktu dari pertama In Progress sampai Done', better: 'lower' },
+  lead_time: { label: 'Lead Time (median)', description: 'Waktu dari item dibuat sampai Done', better: 'lower' },
+  wip: { label: 'WIP', description: 'Item berstatus In Progress/In Review saat ini', better: 'lower' },
+  overdue_rate: { label: 'Overdue Rate', description: 'Item lewat due date dan belum Done dibagi item ber-due date', better: 'lower' },
+  pr_review_time: { label: 'PR Review Time (median)', description: 'Waktu PR siap review sampai review pertama', better: 'lower' },
+  pr_merge_time: { label: 'PR Merge Time (median)', description: 'Waktu PR dibuka sampai merged', better: 'lower' },
+  reopen_bug_rate: { label: 'Reopen/Bug Rate', description: 'Item dibuka kembali atau kategori Bug dibagi item selesai', better: 'lower' },
+  data_completeness: { label: 'Data Completeness', description: 'Persentase item Done dengan SP lengkap', better: 'higher' },
+}
+
+export const KPI_KEYS = Object.keys(KPI_META) as KpiKey[]
+
+// ---------------- statistik ----------------
+
+export function quantile(sorted: number[], q: number): number | null {
+  if (!sorted.length) return null
+  const pos = (sorted.length - 1) * q
+  const lo = Math.floor(pos)
+  const hi = Math.ceil(pos)
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo)
+}
+
+export function stats(values: number[]): Stats {
+  const s = [...values].sort((a, b) => a - b)
+  const r = (v: number | null) => (v === null ? null : round2(v))
+  return {
+    n: s.length,
+    mean: s.length ? r(s.reduce((a, b) => a + b, 0) / s.length) : null,
+    median: r(quantile(s, 0.5)),
+    p85: r(quantile(s, 0.85)),
+  }
+}
+
+/** Pembagian aman: null bila penyebut 0 (UI menampilkan "-"). */
+export const ratio = (num: number, den: number): number | null => (den === 0 ? null : round2((num / den) * 100))
+
+// ---------------- konteks status ----------------
+
+export interface ItemDerived {
+  category: StatusCategory
+  doneAt: string | null
+  doneEstimated: boolean
+  startedAt: string | null
+  startedEstimated: boolean
+}
+
+export function buildContext(data: KpiData) {
+  const mapping = new Map(data.mappings.map((m) => [m.id, m.category]))
+  const catOf = (projectId: string, status: string | null): StatusCategory => {
+    if (status === null) return 'unmapped'
+    return mapping.get(`${projectId}:${status}`) ?? 'unmapped'
+  }
+
+  const historyByItem = new Map<string, StatusHistory[]>()
+  for (const h of data.history) {
+    const list = historyByItem.get(h.workItemId)
+    if (list) list.push(h)
+    else historyByItem.set(h.workItemId, [h])
+  }
+  for (const list of historyByItem.values()) list.sort((a, b) => a.changedAt.localeCompare(b.changedAt))
+
+  const derived = new Map<string, ItemDerived>()
+  for (const it of data.items) {
+    let category = catOf(it.projectId, it.currentStatus)
+    // Item tanpa field Status: pakai state issue/PR.
+    if (it.currentStatus === null) category = it.state === 'open' ? 'backlog' : 'done'
+    const hist = historyByItem.get(it.id) ?? []
+
+    let doneAt: string | null = null
+    let doneEstimated = false
+    if (category === 'done') {
+      if (it.closedAt || it.mergedAt) doneAt = it.closedAt ?? it.mergedAt
+      else {
+        // Transisi terakhir menuju status Done.
+        for (let i = hist.length - 1; i >= 0; i--) {
+          if (catOf(it.projectId, hist[i].toStatus) === 'done') {
+            doneAt = hist[i].changedAt
+            doneEstimated = hist[i].source === 'observed'
+            break
+          }
+        }
+        if (!doneAt) {
+          doneAt = it.githubUpdatedAt
+          doneEstimated = true
+        }
+      }
+    }
+
+    let startedAt: string | null = null
+    let startedEstimated = false
+    for (const h of hist) {
+      const c = catOf(it.projectId, h.toStatus)
+      if (c === 'in_progress' || c === 'in_review') {
+        startedAt = h.changedAt
+        startedEstimated = h.source === 'observed'
+        break
+      }
+    }
+    derived.set(it.id, { category, doneAt, doneEstimated, startedAt, startedEstimated })
+  }
+
+  const unmappedStatuses = new Set<string>()
+  for (const it of data.items) {
+    if (!it.isDeleted && it.currentStatus !== null && catOf(it.projectId, it.currentStatus) === 'unmapped') {
+      unmappedStatuses.add(`${it.projectId}:${it.currentStatus}`)
+    }
+  }
+
+  return { derived, catOf, unmappedStatuses }
+}
+
+export type KpiContext = ReturnType<typeof buildContext>
+
+// ---------------- filter ----------------
+
+export function scopeItems(data: KpiData, f: Filters): WorkItem[] {
+  let teamMembers: Set<string> | null = null
+  if (f.teamId) {
+    const t = data.teams.find((x) => x.id === f.teamId)
+    teamMembers = new Set(t?.memberIds ?? [])
+  }
+  const cats = f.categories.length ? new Set(f.categories) : null
+  const labels = f.labels.length ? new Set(f.labels) : null
+  const projects = f.projectIds.length ? new Set(f.projectIds) : null
+  return data.items.filter((it) => {
+    if (it.isDeleted) return false
+    if (projects && !projects.has(it.projectId)) return false
+    if (f.iterationId && it.iterationId !== f.iterationId) return false
+    if (teamMembers && !it.assigneeIds.some((a) => teamMembers!.has(a))) return false
+    if (f.memberId && !it.assigneeIds.includes(f.memberId)) return false
+    if (cats && !(it.taskCategory && cats.has(it.taskCategory))) return false
+    if (labels && !it.labels.some((l) => labels.has(l))) return false
+    return true
+  })
+}
+
+interface Range {
+  startIso: string
+  endIso: string // eksklusif
+}
+
+export function toRange(from: string, to: string, tz: string): Range {
+  return { startIso: dayStartIso(from, tz), endIso: dayStartIso(addDaysStr(to, 1), tz) }
+}
+
+const inRange = (iso: string | null, r: Range) => !!iso && iso >= r.startIso && iso < r.endIso
+
+// ---------------- KPI berbasis periode ----------------
+
+interface PeriodKpis {
+  total_sp_done: KpiValue
+  throughput: KpiValue
+  cycle_time: KpiValue
+  lead_time: KpiValue
+  pr_review_time: KpiValue
+  pr_merge_time: KpiValue
+  reopen_bug_rate: KpiValue
+  data_completeness: KpiValue
+}
+
+function base(key: KpiKey, unit: KpiValue['unit']): KpiValue {
+  return { key, unit, value: null, previous: null, itemIds: [] }
+}
+
+export function computePeriodKpis(items: WorkItem[], data: KpiData, ctx: KpiContext, r: Range): PeriodKpis {
+  const done = items.filter((it) => {
+    const d = ctx.derived.get(it.id)!
+    return d.category === 'done' && inRange(d.doneAt, r)
+  })
+
+  // Total SP Done
+  const spDone = done.filter((it) => it.spStatus === 'complete' && it.storyPoints !== null)
+  const total = base('total_sp_done', 'sp')
+  total.value = round2(spDone.reduce((a, it) => a + (it.storyPoints ?? 0), 0))
+  total.itemIds = done.map((it) => it.id)
+  total.spIncomplete = done.length - spDone.length
+
+  // Throughput (semua item Done, termasuk yang SP-nya belum lengkap)
+  const throughput = base('throughput', 'items')
+  throughput.value = done.length
+  throughput.itemIds = done.map((it) => it.id)
+
+  // Cycle time (hari)
+  const cycleVals: number[] = []
+  const cycleIds: string[] = []
+  let cycleExcluded = 0
+  let cycleEstimated = 0
+  for (const it of done) {
+    const d = ctx.derived.get(it.id)!
+    if (!d.startedAt || !d.doneAt || d.doneAt < d.startedAt) {
+      cycleExcluded++
+      continue
+    }
+    cycleVals.push(hoursBetween(d.startedAt, d.doneAt) / 24)
+    cycleIds.push(it.id)
+    if (d.startedEstimated || d.doneEstimated) cycleEstimated++
+  }
+  const cycle = base('cycle_time', 'days')
+  cycle.stats = stats(cycleVals)
+  cycle.value = cycle.stats.median
+  cycle.itemIds = cycleIds
+  cycle.excluded = cycleExcluded
+  cycle.estimated = cycleEstimated
+
+  // Lead time (hari)
+  const leadVals: number[] = []
+  let leadEstimated = 0
+  for (const it of done) {
+    const d = ctx.derived.get(it.id)!
+    leadVals.push(Math.max(0, hoursBetween(it.githubCreatedAt, d.doneAt!) / 24))
+    if (d.doneEstimated) leadEstimated++
+  }
+  const lead = base('lead_time', 'days')
+  lead.stats = stats(leadVals)
+  lead.value = lead.stats.median
+  lead.itemIds = done.map((it) => it.id)
+  lead.estimated = leadEstimated
+
+  // PR review & merge time (jam), dari PR yang menjadi item project
+  const reviewsByPr = new Map<string, PrReview[]>()
+  for (const rv of data.reviews) {
+    const l = reviewsByPr.get(rv.workItemId)
+    if (l) l.push(rv)
+    else reviewsByPr.set(rv.workItemId, [rv])
+  }
+  const prs = items.filter((it) => it.type === 'pull_request')
+  const reviewVals: number[] = []
+  const reviewIds: string[] = []
+  let reviewExcluded = 0
+  for (const pr of prs) {
+    const first = (reviewsByPr.get(pr.id) ?? [])
+      .filter((rv) => rv.state !== 'pending')
+      .map((rv) => rv.submittedAt)
+      .sort()[0]
+    if (!first || !inRange(first, r)) continue
+    if (!pr.readyForReviewAt || first < pr.readyForReviewAt) {
+      reviewExcluded++
+      continue
+    }
+    reviewVals.push(hoursBetween(pr.readyForReviewAt, first))
+    reviewIds.push(pr.id)
+  }
+  const prReview = base('pr_review_time', 'hours')
+  prReview.stats = stats(reviewVals)
+  prReview.value = prReview.stats.median
+  prReview.itemIds = reviewIds
+  prReview.excluded = reviewExcluded
+
+  const merged = prs.filter((pr) => inRange(pr.mergedAt, r))
+  const prMerge = base('pr_merge_time', 'hours')
+  prMerge.stats = stats(merged.map((pr) => hoursBetween(pr.githubCreatedAt, pr.mergedAt!)))
+  prMerge.value = prMerge.stats.median
+  prMerge.itemIds = merged.map((pr) => pr.id)
+
+  // Reopen / Bug rate
+  const bad = done.filter((it) => it.reopenCount > 0 || it.taskCategory === 'bug')
+  const reopen = base('reopen_bug_rate', 'percent')
+  reopen.value = ratio(bad.length, done.length)
+  reopen.itemIds = bad.map((it) => it.id)
+
+  // Data completeness
+  const comp = base('data_completeness', 'percent')
+  comp.value = ratio(spDone.length, done.length)
+  comp.itemIds = done.filter((it) => it.spStatus !== 'complete').map((it) => it.id)
+  comp.note = 'Drill-down menampilkan item Done yang belum lengkap'
+
+  return {
+    total_sp_done: total,
+    throughput,
+    cycle_time: cycle,
+    lead_time: lead,
+    pr_review_time: prReview,
+    pr_merge_time: prMerge,
+    reopen_bug_rate: reopen,
+    data_completeness: comp,
+  }
+}
+
+// ---------------- Velocity & Sprint ----------------
+
+export interface VelocityPoint {
+  iterationId: string
+  title: string
+  startDate: string
+  endDate: string
+  plannedSp: number
+  doneSp: number
+  doneItems: number
+  plannedItems: number
+  spIncomplete: number
+  completed: boolean
+}
+
+export function velocitySeries(items: WorkItem[], data: KpiData, ctx: KpiContext, projectIds: string[], today: string): VelocityPoint[] {
+  const projects = projectIds.length ? new Set(projectIds) : null
+  const its = data.iterations
+    .filter((i) => !projects || projects.has(i.projectId))
+    .filter((i) => i.startDate <= today)
+    .sort((a, b) => a.startDate.localeCompare(b.startDate))
+  const byIter = new Map<string, WorkItem[]>()
+  for (const it of items) {
+    if (!it.iterationId) continue
+    const l = byIter.get(it.iterationId)
+    if (l) l.push(it)
+    else byIter.set(it.iterationId, [it])
+  }
+  return its.map((iter) => {
+    const list = byIter.get(iter.id) ?? []
+    let plannedSp = 0
+    let doneSp = 0
+    let doneItems = 0
+    let spIncomplete = 0
+    for (const it of list) {
+      const isDone = ctx.derived.get(it.id)!.category === 'done'
+      if (isDone) doneItems++
+      if (it.spStatus !== 'complete' || it.storyPoints === null) {
+        spIncomplete++
+        continue
+      }
+      plannedSp += it.storyPoints
+      if (isDone) doneSp += it.storyPoints
+    }
+    return {
+      iterationId: iter.id,
+      title: iter.title,
+      startDate: iter.startDate,
+      endDate: iter.endDate,
+      plannedSp: round2(plannedSp),
+      doneSp: round2(doneSp),
+      doneItems,
+      plannedItems: list.length,
+      spIncomplete,
+      completed: iter.endDate <= today,
+    }
+  })
+}
+
+// ---------------- Tren ----------------
+
+export interface TrendPoint {
+  bucket: string
+  label: string
+  spDone: number
+  throughput: number
+}
+
+export function trendSeries(items: WorkItem[], ctx: KpiContext, f: Filters, tz: string): TrendPoint[] {
+  const days = diffDaysStr(f.from, f.to) + 1
+  const monthly = days > 120
+  const keyOf = (date: string) => (monthly ? date.slice(0, 7) : weekStart(date))
+  const buckets = new Map<string, TrendPoint>()
+  // Isi bucket kosong agar grafik kontinu.
+  for (let d = f.from; d <= f.to; d = addDaysStr(d, monthly ? 28 : 7)) {
+    const k = keyOf(d)
+    if (!buckets.has(k)) buckets.set(k, { bucket: k, label: k, spDone: 0, throughput: 0 })
+  }
+  const k = keyOf(f.to)
+  if (!buckets.has(k)) buckets.set(k, { bucket: k, label: k, spDone: 0, throughput: 0 })
+
+  const r = toRange(f.from, f.to, tz)
+  for (const it of items) {
+    const d = ctx.derived.get(it.id)!
+    if (d.category !== 'done' || !inRange(d.doneAt, r)) continue
+    const key = keyOf(localDate(d.doneAt!, tz))
+    const p = buckets.get(key) ?? { bucket: key, label: key, spDone: 0, throughput: 0 }
+    p.throughput++
+    if (it.spStatus === 'complete' && it.storyPoints !== null) p.spDone = round2(p.spDone + it.storyPoints)
+    buckets.set(key, p)
+  }
+  return [...buckets.values()].sort((a, b) => a.bucket.localeCompare(b.bucket)).map((p) => ({ ...p, label: monthly ? p.bucket : `Mg ${p.bucket.slice(5)}` }))
+}
+
+// ---------------- Sprint report (FR-15) ----------------
+
+export interface SprintReport {
+  iteration: VelocityPoint
+  burn: { date: string; remaining: number | null; ideal: number; done: number | null }[]
+  carryOverIds: string[]
+  carryOverSp: number
+  scopeCreepIds: string[]
+  incompleteIds: string[]
+  estimated: boolean
+}
+
+export function sprintReport(
+  point: VelocityPoint,
+  items: WorkItem[],
+  ctx: KpiContext,
+  tz: string,
+  today: string,
+): SprintReport {
+  const list = items.filter((it) => it.iterationId === point.iterationId)
+  const withSp = list.filter((it) => it.spStatus === 'complete' && it.storyPoints !== null)
+  const lastDay = addDaysStr(point.endDate, -1)
+  const totalDays = Math.max(1, diffDaysStr(point.startDate, lastDay))
+  const burn: SprintReport['burn'] = []
+  let estimated = false
+  for (let d = point.startDate, i = 0; d <= lastDay; d = addDaysStr(d, 1), i++) {
+    const ideal = round2(point.plannedSp * (1 - i / totalDays))
+    if (d > today) {
+      burn.push({ date: d, remaining: null, ideal, done: null })
+      continue
+    }
+    const end = dayStartIso(addDaysStr(d, 1), tz)
+    let done = 0
+    for (const it of withSp) {
+      const dv = ctx.derived.get(it.id)!
+      if (dv.category === 'done' && dv.doneAt && dv.doneAt < end) {
+        done += it.storyPoints!
+        if (dv.doneEstimated) estimated = true
+      }
+    }
+    burn.push({ date: d, remaining: round2(point.plannedSp - done), ideal, done: round2(done) })
+  }
+  const carry = point.completed ? withSp.filter((it) => ctx.derived.get(it.id)!.category !== 'done') : []
+  const startIso = dayStartIso(point.startDate, tz)
+  return {
+    iteration: point,
+    burn,
+    carryOverIds: carry.map((it) => it.id),
+    carryOverSp: round2(carry.reduce((a, it) => a + (it.storyPoints ?? 0), 0)),
+    // Perkiraan: item yang dibuat setelah sprint dimulai.
+    scopeCreepIds: list.filter((it) => it.githubCreatedAt > startIso).map((it) => it.id),
+    incompleteIds: list.filter((it) => it.spStatus !== 'complete').map((it) => it.id),
+    estimated,
+  }
+}
+
+// ---------------- Kontribusi anggota (FR-16, tanpa ranking) ----------------
+
+export interface MemberContribution {
+  memberId: string
+  login: string
+  name: string | null
+  avatarUrl: string | null
+  isActive: boolean
+  spDone: number
+  itemsDone: number
+  wip: number
+  reviews: number
+  spIncomplete: number
+}
+
+export function memberContributions(items: WorkItem[], data: KpiData, ctx: KpiContext, r: Range, f: Filters): MemberContribution[] {
+  const rows = new Map<string, MemberContribution>()
+  const team = f.teamId ? new Set(data.teams.find((t) => t.id === f.teamId)?.memberIds ?? []) : null
+  const membersById = new Map(data.members.map((m) => [m.id, m]))
+  const row = (id: string) => {
+    let x = rows.get(id)
+    if (!x) {
+      const m = membersById.get(id)
+      x = { memberId: id, login: m?.login ?? id, name: m?.name ?? null, avatarUrl: m?.avatarUrl ?? null, isActive: m?.isActive ?? true, spDone: 0, itemsDone: 0, wip: 0, reviews: 0, spIncomplete: 0 }
+      rows.set(id, x)
+    }
+    return x
+  }
+  const include = (id: string) => (!team || team.has(id)) && (!f.memberId || f.memberId === id)
+  for (const it of items) {
+    const d = ctx.derived.get(it.id)!
+    for (const a of it.assigneeIds) {
+      if (!include(a)) continue
+      if (d.category === 'in_progress' || d.category === 'in_review') row(a).wip++
+      if (d.category === 'done' && inRange(d.doneAt, r)) {
+        const x = row(a)
+        x.itemsDone++
+        if (it.spStatus === 'complete' && it.storyPoints !== null) x.spDone = round2(x.spDone + it.storyPoints)
+        else x.spIncomplete++
+      }
+    }
+  }
+  const scoped = new Set(items.map((it) => it.id))
+  for (const rv of data.reviews) {
+    if (!rv.reviewerId || !scoped.has(rv.workItemId) || !inRange(rv.submittedAt, r) || !include(rv.reviewerId)) continue
+    row(rv.reviewerId).reviews++
+  }
+  // Urut alfabetis (bukan ranking, PRD Non-Goals).
+  return [...rows.values()].sort((a, b) => a.login.localeCompare(b.login))
+}
+
+// ---------------- Agregat utama ----------------
+
+export interface KpiResult {
+  kpis: Record<KpiKey, KpiValue>
+  trend: TrendPoint[]
+  velocity: VelocityPoint[]
+  sprint: SprintReport | null
+  members: MemberContribution[]
+  scopeCount: number
+  spIncompleteCount: number
+  unmappedStatuses: string[]
+  previousRange: { from: string; to: string }
+  computedMs: number
+}
+
+function evalTarget(v: KpiValue, data: KpiData, teamId: string | null, f: Filters) {
+  if (v.value === null) return
+  const t = data.targets.find(
+    (x) =>
+      x.kpiKey === v.key &&
+      x.teamId === (teamId ?? '__all__') &&
+      x.validFrom <= f.to &&
+      (!x.validTo || x.validTo >= f.from),
+  )
+  if (t) v.target = { value: t.targetValue, comparator: t.comparator, met: t.comparator === 'gte' ? v.value >= t.targetValue : v.value <= t.targetValue }
+}
+
+export function computeKpis(data: KpiData, f: Filters, tz: string, now: Date = new Date()): KpiResult {
+  const t0 = performance.now()
+  const today = localDate(now, tz)
+  const ctx = buildContext(data)
+  const items = scopeItems(data, f)
+  const r = toRange(f.from, f.to, tz)
+
+  const len = diffDaysStr(f.from, f.to) + 1
+  const prevTo = addDaysStr(f.from, -1)
+  const prevFrom = addDaysStr(prevTo, -(len - 1))
+  const current = computePeriodKpis(items, data, ctx, r)
+  const previous = computePeriodKpis(items, data, ctx, toRange(prevFrom, prevTo, tz))
+
+  const kpis = {} as Record<KpiKey, KpiValue>
+  for (const k of Object.keys(current) as (keyof PeriodKpis)[]) {
+    kpis[k] = { ...current[k], previous: previous[k].value }
+  }
+
+  // Velocity: abaikan filter iterasi untuk seri, lalu tandai sprint terpilih.
+  const seriesItems = f.iterationId ? scopeItems(data, { ...f, iterationId: null }) : items
+  const series = velocitySeries(seriesItems, data, ctx, f.projectIds, today)
+  const completed = series.filter((s) => s.completed)
+  const vel = base('velocity', 'sp')
+  const selected = f.iterationId ? series.find((s) => s.iterationId === f.iterationId) : undefined
+  if (selected) {
+    vel.value = selected.doneSp
+    const idx = series.indexOf(selected)
+    vel.previous = idx > 0 ? series[idx - 1].doneSp : null
+    vel.note = `Sprint: ${selected.title}`
+    vel.itemIds = items.filter((it) => ctx.derived.get(it.id)!.category === 'done' && it.iterationId === selected.iterationId).map((it) => it.id)
+    vel.spIncomplete = selected.spIncomplete
+  } else if (completed.length) {
+    const last3 = completed.slice(-3)
+    const prev3 = completed.slice(-6, -3)
+    vel.value = round2(last3.reduce((a, s) => a + s.doneSp, 0) / last3.length)
+    vel.previous = prev3.length ? round2(prev3.reduce((a, s) => a + s.doneSp, 0) / prev3.length) : null
+    vel.note = `Rata-rata ${last3.length} sprint selesai terakhir`
+    const ids = new Set(last3.map((s) => s.iterationId))
+    vel.itemIds = seriesItems.filter((it) => it.iterationId && ids.has(it.iterationId) && ctx.derived.get(it.id)!.category === 'done').map((it) => it.id)
+    vel.spIncomplete = last3.reduce((a, s) => a + s.spIncomplete, 0)
+  }
+  kpis.velocity = vel
+
+  // Sprint completion: sprint terpilih, atau sprint terakhir yang sudah dimulai.
+  const sprintPoint = selected ?? series[series.length - 1]
+  const sc = base('sprint_completion', 'percent')
+  let sprint: SprintReport | null = null
+  if (sprintPoint) {
+    sc.value = ratio(sprintPoint.doneSp, sprintPoint.plannedSp)
+    const idx = series.indexOf(sprintPoint)
+    sc.previous = idx > 0 ? ratio(series[idx - 1].doneSp, series[idx - 1].plannedSp) : null
+    sc.note = `Sprint: ${sprintPoint.title}`
+    sc.itemIds = seriesItems.filter((it) => it.iterationId === sprintPoint.iterationId).map((it) => it.id)
+    sc.spIncomplete = sprintPoint.spIncomplete
+    sprint = sprintReport(sprintPoint, seriesItems, ctx, tz, today)
+  }
+  kpis.sprint_completion = sc
+
+  // WIP (snapshot saat ini)
+  const wipItems = items.filter((it) => {
+    const c = ctx.derived.get(it.id)!.category
+    return c === 'in_progress' || c === 'in_review'
+  })
+  const wip = base('wip', 'items')
+  wip.value = wipItems.length
+  wip.itemIds = wipItems.map((it) => it.id)
+  wip.note = 'Snapshot saat ini (tidak terpengaruh rentang tanggal)'
+  kpis.wip = wip
+
+  // Overdue rate (snapshot)
+  const withDue = items.filter((it) => it.dueDate)
+  const overdue = withDue.filter((it) => ctx.derived.get(it.id)!.category !== 'done' && it.dueDate! < today)
+  const od = base('overdue_rate', 'percent')
+  od.value = ratio(overdue.length, withDue.length)
+  od.itemIds = overdue.map((it) => it.id)
+  od.note = `${overdue.length} dari ${withDue.length} item ber-due date`
+  kpis.overdue_rate = od
+
+  for (const k of KPI_KEYS) evalTarget(kpis[k], data, f.teamId, f)
+
+  return {
+    kpis,
+    trend: trendSeries(items, ctx, f, tz),
+    velocity: series.slice(-12),
+    sprint,
+    members: memberContributions(items, data, ctx, r, f),
+    scopeCount: items.length,
+    spIncompleteCount: items.filter((it) => it.spStatus !== 'complete').length,
+    unmappedStatuses: [...ctx.unmappedStatuses],
+    previousRange: { from: prevFrom, to: prevTo },
+    computedMs: Math.round(performance.now() - t0),
+  }
+}

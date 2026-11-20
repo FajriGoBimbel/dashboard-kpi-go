@@ -1,0 +1,105 @@
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { KPI_KEYS, type KpiValue } from '../../domain/kpi'
+import { useKpis } from '../../kpi/useKpis'
+import * as Charts from '../components/Charts'
+import { DrillDown } from '../components/DrillDown'
+import { FilterBar } from '../components/FilterBar'
+import { KpiCard } from '../components/KpiCard'
+import { PageHeader, SyncButton } from '../components/Layout'
+import { EmptyState, KpiSkeleton } from '../components/States'
+import { useFilters } from '../filters'
+import { fmtDate } from '../format'
+import { useItemCount, useProjects } from '../hooks'
+
+export function OverviewPage() {
+  const { filters, search } = useFilters()
+  const count = useItemCount()
+  const { result, loading, error } = useKpis(filters)
+  const [open, setOpen] = useState<KpiValue | null>(null)
+  const projects = useProjects()
+  const pTitle = new Map(projects.map((p) => [p.id, p.title]))
+
+  return (
+    <>
+      <PageHeader
+        title="Overview KPI Tim"
+        subtitle={`Periode ${fmtDate(filters.from)} – ${fmtDate(filters.to)}${result ? ` · dibanding ${fmtDate(result.previousRange.from)} – ${fmtDate(result.previousRange.to)}` : ''}`}
+        actions={
+          <>
+            <button className="btn" onClick={() => window.print()}>
+              Ekspor PDF
+            </button>
+            <SyncButton />
+          </>
+        }
+      />
+      <FilterBar />
+
+      {count === 0 ? (
+        <EmptyState />
+      ) : (
+        <div className="mt-4 space-y-4">
+          {error && <p className="card border-bad bg-bad-soft p-3 text-sm text-bad">Gagal menghitung KPI: {error}</p>}
+
+          {result && (result.spIncompleteCount > 0 || result.unmappedStatuses.length > 0) && (
+            <div className="card flex flex-wrap items-center gap-x-6 gap-y-2 border-warn/40 bg-warn-soft p-3 text-sm text-warn" role="alert">
+              {result.spIncompleteCount > 0 && (
+                <span>
+                  <strong>{result.spIncompleteCount}</strong> item dalam filter belum lengkap/tidak dikenal (kategori, level, atau jam), SP-nya tidak dihitung.{' '}
+                  <Link to={{ pathname: '/perlu-dilengkapi', search }} className="font-medium underline">
+                    Lihat daftar "Perlu dilengkapi"
+                  </Link>
+                </span>
+              )}
+              {result.unmappedStatuses.length > 0 && (
+                <span>
+                  Status belum dipetakan:{' '}
+                  {result.unmappedStatuses
+                    .map((s) => {
+                      const [pid, ...rest] = s.split(':')
+                      return `${rest.join(':')} (${pTitle.get(pid) ?? 'project'})`
+                    })
+                    .join(', ')}
+                  . Item terkait dikecualikan dari KPI berbasis status.{' '}
+                  <Link to="/pengaturan?tab=status" className="font-medium underline">
+                    Petakan status
+                  </Link>
+                </span>
+              )}
+            </div>
+          )}
+
+          {!result || (loading && !result) ? (
+            <KpiSkeleton />
+          ) : (
+            <section aria-label="Kartu KPI" className={`grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 ${loading ? 'opacity-60' : ''}`}>
+              {KPI_KEYS.map((k) => (
+                <KpiCard key={k} kpi={result.kpis[k]} onOpen={setOpen} />
+              ))}
+            </section>
+          )}
+
+          {result && (
+            <div className="grid gap-4 lg:grid-cols-2">
+              <section className="card p-4">
+                <h2 className="mb-2 text-sm font-semibold">Velocity per sprint</h2>
+                <Charts.VelocityChart data={result.velocity} />
+              </section>
+              <section className="card p-4">
+                <h2 className="mb-2 text-sm font-semibold">Tren SP selesai &amp; throughput</h2>
+                <Charts.TrendChart data={result.trend} />
+              </section>
+            </div>
+          )}
+          {result && (
+            <p className="text-xs text-muted">
+              {result.scopeCount} item dalam filter · dihitung dalam {result.computedMs} ms di Web Worker. Cycle/Lead Time menampilkan median; rata-rata dan p85 ada di kartu.
+            </p>
+          )}
+        </div>
+      )}
+      <DrillDown kpi={open} onClose={() => setOpen(null)} />
+    </>
+  )
+}

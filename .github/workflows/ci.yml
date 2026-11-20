@@ -1,0 +1,21 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run typecheck
+      - run: bun run test
+      # Build tanpa token nyata: ENV dummy hanya untuk memastikan bundle terbentuk.
+      - run: bun run build
+        env:
+          VITE_GITHUB_TOKEN: ci-dummy
+          VITE_GITHUB_ORG: ci
+          VITE_GITHUB_PROJECT_NUMBERS: '1'
