@@ -26,7 +26,7 @@ export function EnvErrorPage({ issues }: { issues: { variable: string; message: 
           </tbody>
         </table>
         <p className="mt-4 text-xs text-muted">
-          Lihat <code>.env.example</code>. Ingat: semua variabel <code>VITE_*</code> tertanam di bundle; jangan publikasikan aplikasi ini.
+          Lihat <code>.env.example</code>. Token GitHub tidak perlu diisi: koneksi diambil otomatis dari <code>gh auth login</code>.
         </p>
       </div>
     </main>

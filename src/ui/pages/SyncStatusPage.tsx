@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { env } from '../../config/env'
 import { db } from '../../db/db'
 import type { RateLimit } from '../../sync/github'
+import { useGithubSession } from '../../sync/session'
 import { resetLocalData, triggerSync, useSyncBusy } from '../../sync/syncClient'
 import { PageHeader, SyncButton } from '../components/Layout'
 import { fmtBytes, fmtDateTime, fmtRelative } from '../format'
@@ -35,6 +36,7 @@ export function SyncStatusPage() {
   const runs = useLiveQuery(() => db.syncRuns.orderBy('startedAt').reverse().limit(50).toArray(), [], [])
   const storage = useStorageInfo()
   const config = env.ok ? env.config : null
+  const { session } = useGithubSession()
 
   const connection = progress?.connection === 'failed' ? 'Gagal' : progress?.connection === 'ok' ? 'Terhubung' : 'Belum diketahui'
   const status = failures >= 3 ? 'error' : progress?.state ?? 'idle'
@@ -68,9 +70,16 @@ export function SyncStatusPage() {
         }
       />
 
-      <div className="card mb-4 border-warn/40 bg-warn-soft p-3 text-sm text-warn" role="note">
-        <strong>Token tertanam di bundle, jangan dipublikasikan.</strong> Semua variabel <code>VITE_*</code> (termasuk token GitHub) dapat dibaca siapa pun yang
-        membuka aplikasi ini. Jalankan hanya secara lokal atau di jaringan privat, dan gunakan fine-grained token read-only berumur pendek.
+      <div className="card mb-4 p-3 text-sm" role="note">
+        {session.state === 'connected' ? (
+          <>
+            Terhubung otomatis sebagai <strong>@{session.login}</strong> lewat {session.source === 'gh' ? <code>gh auth</code> : <code>GITHUB_TOKEN</code>} di server
+            dashboard. Token tidak pernah dikirim ke browser, dan proxy hanya meneruskan query baca.
+          </>
+        ) : (
+          <span className="text-bad">GitHub belum terhubung. Jalankan <code>gh auth login --scopes read:project,read:org</code> di komputer yang menjalankan dashboard.</span>
+        )}
+        <span className="text-muted"> Siapa pun yang bisa membuka server ini memakai akses GitHub tersebut, jadi jalankan hanya secara lokal atau di jaringan privat.</span>
       </div>
 
       <section className="grid gap-3 md:grid-cols-4">

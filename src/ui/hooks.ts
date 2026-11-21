@@ -32,18 +32,6 @@ export function useSyncProgress() {
   return useMetaValue<SyncProgress>('syncProgress')
 }
 
-export function useLabels(): string[] {
-  return useLiveQuery(
-    async () => {
-      const s = new Set<string>()
-      await db.workItems.each((w) => w.labels.forEach((l) => s.add(l)))
-      return [...s].sort()
-    },
-    [],
-    [],
-  )
-}
-
 export function useItemCount(): number | undefined {
   return useLiveQuery(() => db.workItems.where('isDeleted').equals(0).count())
 }

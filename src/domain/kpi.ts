@@ -9,8 +9,9 @@ import type {
   Team,
   WorkItem,
 } from '../db/types'
+import { addMonths, monthEnd, monthsBetween } from './period'
 import { round2 } from './storyPoint'
-import { addDaysStr, dayStartIso, diffDaysStr, hoursBetween, localDate, weekStart } from './time'
+import { addDaysStr, dayStartIso, diffDaysStr, hoursBetween, localDate } from './time'
 
 /** KPI Engine: fungsi murni, tanpa akses DB/UI (PRD §3.4, §3.8). */
 
@@ -29,9 +30,11 @@ export interface Filters {
   projectIds: string[]
   iterationId: string | null
   teamId: string | null
-  memberId: string | null
+  /** Kosong = semua anggota; lebih dari satu = task milik salah satu anggota terpilih. */
+  memberIds: string[]
   categories: string[]
-  labels: string[]
+  /** Nama status GitHub persis seperti di project. Kosong = semua status. */
+  statuses: string[]
   from: string // YYYY-MM-DD inklusif
   to: string // YYYY-MM-DD inklusif
 }
@@ -44,6 +47,7 @@ export interface Stats {
 }
 
 export type KpiKey =
+  | 'total_tasks'
   | 'total_sp_done'
   | 'velocity'
   | 'sprint_completion'
@@ -76,10 +80,11 @@ export interface KpiValue {
 }
 
 export const KPI_META: Record<KpiKey, { label: string; description: string; better: 'higher' | 'lower' }> = {
-  total_sp_done: { label: 'Total SP Done', description: 'Jumlah Story Point item yang Done pada periode', better: 'higher' },
+  total_tasks: { label: 'Total Task', description: 'Jumlah task (issue/draft, bukan PR) pada periode menurut field Month/Years project, semua status', better: 'higher' },
+  total_sp_done: { label: 'Total SP Done', description: 'Jumlah Story Point task Done pada periode (Month/Years project)', better: 'higher' },
   velocity: { label: 'Velocity', description: 'Rata-rata SP Done per sprint (3 sprint selesai terakhir, atau sprint terpilih)', better: 'higher' },
   sprint_completion: { label: 'Sprint Completion', description: 'SP Done dibagi total SP yang direncanakan pada sprint', better: 'higher' },
-  throughput: { label: 'Throughput', description: 'Jumlah item yang masuk Done pada periode', better: 'higher' },
+  throughput: { label: 'Throughput', description: 'Jumlah task Done pada periode (Month/Years project)', better: 'higher' },
   cycle_time: { label: 'Cycle Time (median)', description: 'Waktu dari pertama In Progress sampai Done', better: 'lower' },
   lead_time: { label: 'Lead Time (median)', description: 'Waktu dari item dibuat sampai Done', better: 'lower' },
   wip: { label: 'WIP', description: 'Item berstatus In Progress/In Review saat ini', better: 'lower' },
@@ -188,30 +193,40 @@ export function buildContext(data: KpiData) {
     }
   }
 
-  return { derived, catOf, unmappedStatuses }
+  // Project yang memakai field Month/Years: task tanpa nilai itu tidak masuk periode mana pun.
+  const monthProjects = new Set<string>()
+  for (const it of data.items) if (it.periodMonth) monthProjects.add(it.projectId)
+
+  return { derived, catOf, unmappedStatuses, monthProjects }
 }
 
 export type KpiContext = ReturnType<typeof buildContext>
 
 // ---------------- filter ----------------
 
-export function scopeItems(data: KpiData, f: Filters): WorkItem[] {
+/**
+ * Task dalam filter. PR yang menjadi item project BUKAN task (datanya tidak diisi tim dan pekerjaannya
+ * sudah tercatat di issue), jadi hanya ikut bila `includePrs` (untuk KPI PR Review/Merge Time).
+ */
+export function scopeItems(data: KpiData, f: Filters, includePrs = false): WorkItem[] {
   let teamMembers: Set<string> | null = null
   if (f.teamId) {
     const t = data.teams.find((x) => x.id === f.teamId)
     teamMembers = new Set(t?.memberIds ?? [])
   }
   const cats = f.categories.length ? new Set(f.categories) : null
-  const labels = f.labels.length ? new Set(f.labels) : null
+  const statuses = f.statuses.length ? new Set(f.statuses) : null
   const projects = f.projectIds.length ? new Set(f.projectIds) : null
+  const members = f.memberIds.length ? new Set(f.memberIds) : null
   return data.items.filter((it) => {
     if (it.isDeleted) return false
+    if (!includePrs && it.type === 'pull_request') return false
     if (projects && !projects.has(it.projectId)) return false
     if (f.iterationId && it.iterationId !== f.iterationId) return false
     if (teamMembers && !it.assigneeIds.some((a) => teamMembers!.has(a))) return false
-    if (f.memberId && !it.assigneeIds.includes(f.memberId)) return false
+    if (members && !it.assigneeIds.some((a) => members.has(a))) return false
     if (cats && !(it.taskCategory && cats.has(it.taskCategory))) return false
-    if (labels && !it.labels.some((l) => labels.has(l))) return false
+    if (statuses && !(it.currentStatus && statuses.has(it.currentStatus))) return false
     return true
   })
 }
@@ -219,17 +234,39 @@ export function scopeItems(data: KpiData, f: Filters): WorkItem[] {
 interface Range {
   startIso: string
   endIso: string // eksklusif
+  fromMonth: string // YYYY-MM inklusif
+  toMonth: string
 }
 
 export function toRange(from: string, to: string, tz: string): Range {
-  return { startIso: dayStartIso(from, tz), endIso: dayStartIso(addDaysStr(to, 1), tz) }
+  return { startIso: dayStartIso(from, tz), endIso: dayStartIso(addDaysStr(to, 1), tz), fromMonth: from.slice(0, 7), toMonth: to.slice(0, 7) }
 }
 
 const inRange = (iso: string | null, r: Range) => !!iso && iso >= r.startIso && iso < r.endIso
 
+/**
+ * Periode task mengikuti field project Month/Years (sama seperti filter `month:Oktober years:2026` di
+ * GitHub). Task tanpa Month/Years di project yang memakai field itu tidak masuk periode mana pun.
+ * Project yang sama sekali tidak memakai Month/Years memakai tanggal selesai.
+ */
+export function taskMonth(it: WorkItem, ctx: KpiContext, tz: string): string | null {
+  if (it.periodMonth) return it.periodMonth
+  if (ctx.monthProjects.has(it.projectId)) return null
+  const d = ctx.derived.get(it.id)!
+  return d.category === 'done' && d.doneAt ? localDate(d.doneAt, tz).slice(0, 7) : null
+}
+
+function inPeriod(it: WorkItem, ctx: KpiContext, r: Range): boolean {
+  if (it.periodMonth) return it.periodMonth >= r.fromMonth && it.periodMonth <= r.toMonth
+  if (ctx.monthProjects.has(it.projectId)) return false
+  const d = ctx.derived.get(it.id)!
+  return d.category === 'done' && inRange(d.doneAt, r)
+}
+
 // ---------------- KPI berbasis periode ----------------
 
 interface PeriodKpis {
+  total_tasks: KpiValue
   total_sp_done: KpiValue
   throughput: KpiValue
   cycle_time: KpiValue
@@ -244,11 +281,16 @@ function base(key: KpiKey, unit: KpiValue['unit']): KpiValue {
   return { key, unit, value: null, previous: null, itemIds: [] }
 }
 
-export function computePeriodKpis(items: WorkItem[], data: KpiData, ctx: KpiContext, r: Range): PeriodKpis {
-  const done = items.filter((it) => {
-    const d = ctx.derived.get(it.id)!
-    return d.category === 'done' && inRange(d.doneAt, r)
-  })
+export function computePeriodKpis(items: WorkItem[], data: KpiData, ctx: KpiContext, r: Range, prPool: WorkItem[] = items): PeriodKpis {
+  const tasks = items.filter((it) => inPeriod(it, ctx, r))
+  const done = tasks.filter((it) => ctx.derived.get(it.id)!.category === 'done')
+
+  const totalTasks = base('total_tasks', 'items')
+  totalTasks.value = tasks.length
+  totalTasks.itemIds = tasks.map((it) => it.id)
+  totalTasks.note = `${done.length} Done · ${tasks.length - done.length} belum Done`
+  const noPeriod = items.filter((it) => !it.periodMonth && ctx.monthProjects.has(it.projectId)).length
+  if (noPeriod) totalTasks.note += ` · ${noPeriod} task tanpa Month/Years tidak masuk periode mana pun`
 
   // Total SP Done
   const spDone = done.filter((it) => it.spStatus === 'complete' && it.storyPoints !== null)
@@ -305,7 +347,7 @@ export function computePeriodKpis(items: WorkItem[], data: KpiData, ctx: KpiCont
     if (l) l.push(rv)
     else reviewsByPr.set(rv.workItemId, [rv])
   }
-  const prs = items.filter((it) => it.type === 'pull_request')
+  const prs = prPool.filter((it) => it.type === 'pull_request')
   const reviewVals: number[] = []
   const reviewIds: string[] = []
   let reviewExcluded = 0
@@ -347,6 +389,7 @@ export function computePeriodKpis(items: WorkItem[], data: KpiData, ctx: KpiCont
   comp.note = 'Drill-down menampilkan item Done yang belum lengkap'
 
   return {
+    total_tasks: totalTasks,
     total_sp_done: total,
     throughput,
     cycle_time: cycle,
@@ -426,30 +469,21 @@ export interface TrendPoint {
   throughput: number
 }
 
+/** Tren bulanan menurut periode task (Month/Years); minimal 6 bulan terakhir agar ada konteks. */
 export function trendSeries(items: WorkItem[], ctx: KpiContext, f: Filters, tz: string): TrendPoint[] {
-  const days = diffDaysStr(f.from, f.to) + 1
-  const monthly = days > 120
-  const keyOf = (date: string) => (monthly ? date.slice(0, 7) : weekStart(date))
+  const toM = f.to.slice(0, 7)
+  const fromM = f.from.slice(0, 7) < addMonths(toM, -5) ? f.from.slice(0, 7) : addMonths(toM, -5)
   const buckets = new Map<string, TrendPoint>()
-  // Isi bucket kosong agar grafik kontinu.
-  for (let d = f.from; d <= f.to; d = addDaysStr(d, monthly ? 28 : 7)) {
-    const k = keyOf(d)
-    if (!buckets.has(k)) buckets.set(k, { bucket: k, label: k, spDone: 0, throughput: 0 })
-  }
-  const k = keyOf(f.to)
-  if (!buckets.has(k)) buckets.set(k, { bucket: k, label: k, spDone: 0, throughput: 0 })
-
-  const r = toRange(f.from, f.to, tz)
+  for (let m = fromM; m <= toM; m = addMonths(m, 1)) buckets.set(m, { bucket: m, label: m, spDone: 0, throughput: 0 })
   for (const it of items) {
     const d = ctx.derived.get(it.id)!
-    if (d.category !== 'done' || !inRange(d.doneAt, r)) continue
-    const key = keyOf(localDate(d.doneAt!, tz))
-    const p = buckets.get(key) ?? { bucket: key, label: key, spDone: 0, throughput: 0 }
+    if (d.category !== 'done') continue
+    const p = buckets.get(taskMonth(it, ctx, tz) ?? '')
+    if (!p) continue
     p.throughput++
     if (it.spStatus === 'complete' && it.storyPoints !== null) p.spDone = round2(p.spDone + it.storyPoints)
-    buckets.set(key, p)
   }
-  return [...buckets.values()].sort((a, b) => a.bucket.localeCompare(b.bucket)).map((p) => ({ ...p, label: monthly ? p.bucket : `Mg ${p.bucket.slice(5)}` }))
+  return [...buckets.values()]
 }
 
 // ---------------- Sprint report (FR-15) ----------------
@@ -518,12 +552,14 @@ export interface MemberContribution {
   isActive: boolean
   spDone: number
   itemsDone: number
+  /** Task pada periode (semua status). */
+  tasks: number
   wip: number
   reviews: number
   spIncomplete: number
 }
 
-export function memberContributions(items: WorkItem[], data: KpiData, ctx: KpiContext, r: Range, f: Filters): MemberContribution[] {
+export function memberContributions(items: WorkItem[], data: KpiData, ctx: KpiContext, r: Range, f: Filters, prPool: WorkItem[] = items): MemberContribution[] {
   const rows = new Map<string, MemberContribution>()
   const team = f.teamId ? new Set(data.teams.find((t) => t.id === f.teamId)?.memberIds ?? []) : null
   const membersById = new Map(data.members.map((m) => [m.id, m]))
@@ -531,18 +567,21 @@ export function memberContributions(items: WorkItem[], data: KpiData, ctx: KpiCo
     let x = rows.get(id)
     if (!x) {
       const m = membersById.get(id)
-      x = { memberId: id, login: m?.login ?? id, name: m?.name ?? null, avatarUrl: m?.avatarUrl ?? null, isActive: m?.isActive ?? true, spDone: 0, itemsDone: 0, wip: 0, reviews: 0, spIncomplete: 0 }
+      x = { memberId: id, login: m?.login ?? id, name: m?.name ?? null, avatarUrl: m?.avatarUrl ?? null, isActive: m?.isActive ?? true, tasks: 0, spDone: 0, itemsDone: 0, wip: 0, reviews: 0, spIncomplete: 0 }
       rows.set(id, x)
     }
     return x
   }
-  const include = (id: string) => (!team || team.has(id)) && (!f.memberId || f.memberId === id)
+  const picked = f.memberIds.length ? new Set(f.memberIds) : null
+  const include = (id: string) => (!team || team.has(id)) && (!picked || picked.has(id))
   for (const it of items) {
     const d = ctx.derived.get(it.id)!
     for (const a of it.assigneeIds) {
       if (!include(a)) continue
       if (d.category === 'in_progress' || d.category === 'in_review') row(a).wip++
-      if (d.category === 'done' && inRange(d.doneAt, r)) {
+      if (!inPeriod(it, ctx, r)) continue
+      row(a).tasks++
+      if (d.category === 'done') {
         const x = row(a)
         x.itemsDone++
         if (it.spStatus === 'complete' && it.storyPoints !== null) x.spDone = round2(x.spDone + it.storyPoints)
@@ -550,7 +589,8 @@ export function memberContributions(items: WorkItem[], data: KpiData, ctx: KpiCo
       }
     }
   }
-  const scoped = new Set(items.map((it) => it.id))
+  // Review dilakukan pada PR, jadi cakupannya PR dalam filter (bukan task).
+  const scoped = new Set(prPool.map((it) => it.id))
   for (const rv of data.reviews) {
     if (!rv.reviewerId || !scoped.has(rv.workItemId) || !inRange(rv.submittedAt, r) || !include(rv.reviewerId)) continue
     row(rv.reviewerId).reviews++
@@ -591,13 +631,25 @@ export function computeKpis(data: KpiData, f: Filters, tz: string, now: Date = n
   const today = localDate(now, tz)
   const ctx = buildContext(data)
   const items = scopeItems(data, f)
+  const prPool = scopeItems(data, f, true)
   const r = toRange(f.from, f.to, tz)
 
-  const len = diffDaysStr(f.from, f.to) + 1
-  const prevTo = addDaysStr(f.from, -1)
-  const prevFrom = addDaysStr(prevTo, -(len - 1))
-  const current = computePeriodKpis(items, data, ctx, r)
-  const previous = computePeriodKpis(items, data, ctx, toRange(prevFrom, prevTo, tz))
+  // Periode pembanding: jumlah bulan yang sama sebelumnya bila rentang = bulan penuh, selain itu jumlah hari.
+  let prevFrom: string
+  let prevTo: string
+  const fromM = f.from.slice(0, 7)
+  const toM = f.to.slice(0, 7)
+  if (f.from.endsWith('-01') && f.to === monthEnd(toM)) {
+    const n = monthsBetween(fromM, toM) + 1
+    prevFrom = `${addMonths(fromM, -n)}-01`
+    prevTo = monthEnd(addMonths(toM, -n))
+  } else {
+    const len = diffDaysStr(f.from, f.to) + 1
+    prevTo = addDaysStr(f.from, -1)
+    prevFrom = addDaysStr(prevTo, -(len - 1))
+  }
+  const current = computePeriodKpis(items, data, ctx, r, prPool)
+  const previous = computePeriodKpis(items, data, ctx, toRange(prevFrom, prevTo, tz), prPool)
 
   const kpis = {} as Record<KpiKey, KpiValue>
   for (const k of Object.keys(current) as (keyof PeriodKpis)[]) {
@@ -671,9 +723,10 @@ export function computeKpis(data: KpiData, f: Filters, tz: string, now: Date = n
     trend: trendSeries(items, ctx, f, tz),
     velocity: series.slice(-12),
     sprint,
-    members: memberContributions(items, data, ctx, r, f),
-    scopeCount: items.length,
-    spIncompleteCount: items.filter((it) => it.spStatus !== 'complete').length,
+    members: memberContributions(items, data, ctx, r, f, prPool),
+    scopeCount: current.total_tasks.value ?? 0,
+    // Hanya task pada periode, agar angka peringatan sesuai dengan yang sedang dilihat.
+    spIncompleteCount: items.filter((it) => it.spStatus !== 'complete' && inPeriod(it, ctx, r)).length,
     unmappedStatuses: [...ctx.unmappedStatuses],
     previousRange: { from: prevFrom, to: prevTo },
     computedMs: Math.round(performance.now() - t0),

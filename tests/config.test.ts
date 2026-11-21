@@ -7,7 +7,7 @@ import { toCsv } from '../src/lib/csv'
 
 describe('Validasi ENV (FR-02)', () => {
   it('ENV lengkap -> config dengan default', () => {
-    const r = parseEnv({ VITE_GITHUB_TOKEN: 'secret', VITE_GITHUB_ORG: 'acme', VITE_GITHUB_PROJECT_NUMBERS: '1, 2,2' })
+    const r = parseEnv({ VITE_GITHUB_ORG: 'acme', VITE_GITHUB_PROJECT_NUMBERS: '1, 2,2' })
     expect(r.ok).toBe(true)
     if (r.ok) {
       expect(r.config.projectNumbers).toEqual([1, 2])
@@ -16,13 +16,15 @@ describe('Validasi ENV (FR-02)', () => {
       expect(r.config.timezone).toBe('Asia/Jakarta')
     }
   })
-  it('ENV kosong/salah -> daftar variabel tanpa membocorkan token', () => {
-    const r = parseEnv({ VITE_GITHUB_TOKEN: '', VITE_GITHUB_PROJECT_NUMBERS: '1,abc', VITE_APP_TIMEZONE: 'Mars/Base' })
+  it('ENV kosong/salah -> daftar variabel; token tidak lagi diminta', () => {
+    const r = parseEnv({ VITE_GITHUB_PROJECT_NUMBERS: '1,abc', VITE_APP_TIMEZONE: 'Mars/Base' })
     expect(r.ok).toBe(false)
     if (!r.ok) {
-      expect(r.issues.map((i) => i.variable).sort()).toEqual(['VITE_APP_TIMEZONE', 'VITE_GITHUB_ORG', 'VITE_GITHUB_PROJECT_NUMBERS', 'VITE_GITHUB_TOKEN'])
+      expect(r.issues.map((i) => i.variable).sort()).toEqual(['VITE_APP_TIMEZONE', 'VITE_GITHUB_ORG', 'VITE_GITHUB_PROJECT_NUMBERS'])
     }
-    const r2 = parseEnv({ VITE_GITHUB_TOKEN: 'ghp_SECRET', VITE_GITHUB_ORG: '', VITE_GITHUB_PROJECT_NUMBERS: 'x' })
+    // VITE_GITHUB_TOKEN lama diabaikan dan tidak ikut ke config.
+    const r2 = parseEnv({ VITE_GITHUB_TOKEN: 'ghp_SECRET', VITE_GITHUB_ORG: 'acme', VITE_GITHUB_PROJECT_NUMBERS: '8' })
+    expect(r2.ok).toBe(true)
     expect(JSON.stringify(r2)).not.toContain('ghp_SECRET')
   })
 })

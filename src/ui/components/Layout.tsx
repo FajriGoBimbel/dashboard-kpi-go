@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { useGithubSession } from '../../sync/session'
 import { triggerSync, useSyncBusy } from '../../sync/syncClient'
 import { fmtDateTime, fmtRelative } from '../format'
 import { useMetaValue, useSyncProgress } from '../hooks'
@@ -38,13 +39,36 @@ function useNow(ms = 30_000) {
 }
 
 export function SyncButton() {
+  const { session } = useGithubSession()
   const busy = useSyncBusy()
   const progress = useSyncProgress()
   const running = busy || progress?.state === 'running' || progress?.state === 'validating' || progress?.state === 'waiting_rate_limit'
   return (
-    <button className="btn btn-primary" disabled={running} onClick={() => void triggerSync('manual')} aria-live="polite">
+    <button className="btn btn-primary" disabled={running || session.state !== 'connected'} onClick={() => void triggerSync('manual')} aria-live="polite">
       {running ? 'Sinkronisasi berjalan…' : 'Sync sekarang'}
     </button>
+  )
+}
+
+function GithubBadge() {
+  const { session, refresh } = useGithubSession()
+  if (session.state === 'connected')
+    return (
+      <span>
+        GitHub: <strong>@{session.login}</strong>
+        {session.missingScopes.length > 0 && (
+          <span className="text-bad"> (izin kurang: {session.missingScopes.join(', ')}, jalankan `gh auth refresh -s {session.missingScopes.join(',')}`)</span>
+        )}
+      </span>
+    )
+  if (session.state === 'checking') return <span>GitHub: memeriksa…</span>
+  return (
+    <span className="text-bad">
+      GitHub belum terhubung (data lokal saja).{' '}
+      <button className="underline" onClick={() => void refresh()}>
+        Cek lagi
+      </button>
+    </span>
   )
 }
 
@@ -62,6 +86,7 @@ function FreshnessBanner() {
         Data terakhir diperbarui: <strong>{fmtRelative(lastOk, now)}</strong>
         {lastOk && ` (${fmtDateTime(lastOk)})`}
       </span>
+      <GithubBadge />
       {!online && <span>Offline: menampilkan data lokal terakhir. Sinkronisasi dilanjutkan saat online.</span>}
       {progress?.state === 'running' && (
         <span>

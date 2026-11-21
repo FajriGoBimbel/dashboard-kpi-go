@@ -1,6 +1,10 @@
-/** Klien GraphQL GitHub minimal berbasis fetch (NFR-08). Token tidak pernah dicatat. */
+/**
+ * Klien GraphQL GitHub minimal berbasis fetch (NFR-08).
+ * Permintaan lewat proxy server lokal (`server/githubProxy.ts`) yang menambahkan token dari sesi `gh`;
+ * browser tidak pernah memegang token.
+ */
 
-export const GITHUB_GRAPHQL = 'https://api.github.com/graphql'
+export const GITHUB_GRAPHQL = '/api/github/graphql'
 
 export interface RateLimit {
   cost: number
@@ -25,7 +29,6 @@ export class GitHubError extends Error {
 }
 
 export interface GraphQLClientOptions {
-  token: string
   fetchImpl?: typeof fetch
   maxRetries?: number
   /** Dipanggil saat menunggu reset rate limit; mengembalikan Promise yang resolve setelah menunggu. */
@@ -58,7 +61,7 @@ export function createGraphQLClient(opts: GraphQLClientOptions) {
       try {
         res = await fetchImpl(GITHUB_GRAPHQL, {
           method: 'POST',
-          headers: { Authorization: `Bearer ${opts.token}`, 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'X-Team-Kpi': '1' },
           body: JSON.stringify({ query, variables }),
         })
       } catch (e) {
@@ -66,10 +69,11 @@ export function createGraphQLClient(opts: GraphQLClientOptions) {
           await sleep(backoff(attempt))
           continue
         }
-        throw new GitHubError('network', `Gagal menghubungi GitHub API (jaringan atau CORS): ${(e as Error).message}`)
+        throw new GitHubError('network', `Gagal menghubungi server dashboard: ${(e as Error).message}`)
       }
 
-      if (res.status === 401) throw new GitHubError('auth', 'Token GitHub tidak valid atau kedaluwarsa (401)', { status: 401 })
+      if (res.status === 401)
+        throw new GitHubError('auth', 'GitHub belum terhubung atau sesi kedaluwarsa (401). Jalankan `gh auth login` lalu coba lagi.', { status: 401 })
 
       if (res.status === 403 || res.status === 429) {
         const remaining = res.headers.get('x-ratelimit-remaining')
@@ -84,7 +88,7 @@ export function createGraphQLClient(opts: GraphQLClientOptions) {
           await waitReset(resetAt)
           continue
         }
-        throw new GitHubError('forbidden', 'Akses ditolak (403): izin token kurang', { status: 403 })
+        throw new GitHubError('forbidden', 'Akses ditolak (403): izin akun GitHub kurang (butuh read:project dan read:org)', { status: 403 })
       }
 
       if (res.status >= 500) {

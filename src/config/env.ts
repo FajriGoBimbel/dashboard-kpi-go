@@ -1,8 +1,10 @@
 import { z } from 'zod'
 
-/** Skema ENV (FR-02, NFR-15). Nilai token tidak pernah ditampilkan pada pesan error. */
+/**
+ * Skema ENV (FR-02, NFR-15). Token GitHub TIDAK lagi lewat ENV browser:
+ * koneksi diambil otomatis dari sesi `gh` oleh proxy server (lihat server/githubProxy.ts).
+ */
 export const envSchema = z.object({
-  VITE_GITHUB_TOKEN: z.string().trim().min(1, 'wajib diisi'),
   VITE_GITHUB_ORG: z.string().trim().min(1, 'wajib diisi'),
   VITE_GITHUB_PROJECT_NUMBERS: z
     .string()
@@ -18,6 +20,8 @@ export const envSchema = z.object({
   VITE_GITHUB_FIELD_LEVEL: z.string().trim().min(1).default('Level'),
   VITE_GITHUB_FIELD_ESTIMATE_HOURS: z.string().trim().min(1).default('ESTIMASI (Hours)'),
   VITE_GITHUB_FIELD_DUE_DATE: z.string().trim().min(1).default('Due Date'),
+  VITE_GITHUB_FIELD_MONTH: z.string().trim().min(1).default('Month'),
+  VITE_GITHUB_FIELD_YEAR: z.string().trim().min(1).default('Years'),
   VITE_APP_TIMEZONE: z
     .string()
     .trim()
@@ -33,7 +37,6 @@ export const envSchema = z.object({
 })
 
 export interface AppConfig {
-  token: string
   org: string
   projectNumbers: number[]
   pollIntervalMinutes: number
@@ -43,6 +46,9 @@ export interface AppConfig {
     level: string
     estimateHours: string
     dueDate: string
+    /** Field periode task (single select bulan, mis. "Oktober"). */
+    month: string
+    year: string
   }
   timezone: string
 }
@@ -76,7 +82,6 @@ export function parseEnv(raw: Record<string, unknown>): EnvResult {
   return {
     ok: true,
     config: {
-      token: e.VITE_GITHUB_TOKEN,
       org: e.VITE_GITHUB_ORG,
       projectNumbers: [...new Set(e.VITE_GITHUB_PROJECT_NUMBERS.split(',').map((p) => Number(p.trim())))],
       pollIntervalMinutes: e.VITE_SYNC_POLL_INTERVAL_MINUTES,
@@ -86,6 +91,8 @@ export function parseEnv(raw: Record<string, unknown>): EnvResult {
         level: e.VITE_GITHUB_FIELD_LEVEL,
         estimateHours: e.VITE_GITHUB_FIELD_ESTIMATE_HOURS,
         dueDate: e.VITE_GITHUB_FIELD_DUE_DATE,
+        month: e.VITE_GITHUB_FIELD_MONTH,
+        year: e.VITE_GITHUB_FIELD_YEAR,
       },
       timezone: e.VITE_APP_TIMEZONE,
     },

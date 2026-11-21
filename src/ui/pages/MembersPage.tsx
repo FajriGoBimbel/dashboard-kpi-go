@@ -16,8 +16,8 @@ export function MembersPage() {
     downloadCsv(
       `kontribusi-${filters.from}_${filters.to}.csv`,
       toCsv([
-        ['login', 'nama', 'aktif', 'sp_selesai', 'item_selesai', 'item_sp_belum_lengkap', 'wip', 'review'],
-        ...rows.map((r) => [r.login, r.name, r.isActive ? 'ya' : 'tidak', r.spDone, r.itemsDone, r.spIncomplete, r.wip, r.reviews]),
+        ['login', 'nama', 'aktif', 'task', 'sp_selesai', 'item_selesai', 'item_sp_belum_lengkap', 'wip', 'review'],
+        ...rows.map((r) => [r.login, r.name, r.isActive ? 'ya' : 'tidak', r.tasks, r.spDone, r.itemsDone, r.spIncomplete, r.wip, r.reviews]),
       ]),
     )
 
@@ -42,8 +42,9 @@ export function MembersPage() {
               <thead>
                 <tr>
                   <th>Anggota</th>
+                  <th className="text-right">Task</th>
                   <th className="text-right">SP selesai</th>
-                  <th className="text-right">Item selesai</th>
+                  <th className="text-right">Task selesai</th>
                   <th className="text-right">WIP saat ini</th>
                   <th className="text-right">Review PR</th>
                 </tr>
@@ -59,6 +60,7 @@ export function MembersPage() {
                         {!r.isActive && <span className="badge bg-canvas text-muted">nonaktif</span>}
                       </div>
                     </td>
+                    <td className="text-right tabular-nums">{r.tasks}</td>
                     <td className="text-right tabular-nums">
                       {fmtNumber(r.spDone)}
                       {r.spIncomplete > 0 && <span className="ml-1 text-xs text-warn">(+{r.spIncomplete} item belum lengkap)</span>}
@@ -70,7 +72,7 @@ export function MembersPage() {
                 ))}
                 {!rows.length && (
                   <tr>
-                    <td colSpan={5} className="py-6 text-center text-muted">
+                    <td colSpan={6} className="py-6 text-center text-muted">
                       Tidak ada aktivitas anggota pada filter ini.
                     </td>
                   </tr>

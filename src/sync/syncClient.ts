@@ -3,6 +3,7 @@ import { getConfig } from '../config/env'
 import { db, getMeta } from '../db/db'
 import type { SyncWorkerRequest, SyncWorkerResponse } from './sync.worker'
 import type { RateLimit } from './github'
+import { refreshSession } from './session'
 
 /** Pengendali sinkronisasi di thread utama: worker, polling, online/offline (FR-04, NFR-03, NFR-09). */
 
@@ -49,7 +50,10 @@ export async function triggerSync(reason: string, full = false): Promise<SyncWor
   if (!navigator.onLine) return null
   setBusy(true)
   try {
-    return await send({ type: 'sync', reason, full })
+    const r = await send({ type: 'sync', reason, full })
+    // Sesi gh kedaluwarsa/dicabut: perbarui status koneksi di UI.
+    if (r.type === 'sync-done' && r.errors.some((e) => e.includes('401'))) void refreshSession()
+    return r
   } finally {
     setBusy(false)
     scheduleNext()

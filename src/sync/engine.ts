@@ -89,7 +89,6 @@ export async function runSync(db: KpiDb, config: AppConfig, opts: SyncOptions = 
   await report({})
 
   const client: GraphQLClient = createGraphQLClient({
-    token: config.token,
     fetchImpl: opts.fetchImpl,
     sleep,
     onRateLimit: (rl: RateLimit) => {
@@ -106,12 +105,12 @@ export async function runSync(db: KpiDb, config: AppConfig, opts: SyncOptions = 
   const errors: string[] = []
   let total = 0
 
-  // 1) Validasi token dan organisasi.
+  // 1) Validasi koneksi dan organisasi.
   try {
     const { data } = await client.request<{ organization: { id: string; login: string } | null }>(VIEWER_ORG_QUERY, {
       org: config.org,
     })
-    if (!data.organization) throw new GitHubError('not_found', `Organisasi "${config.org}" tidak ditemukan atau tidak dapat diakses token`)
+    if (!data.organization) throw new GitHubError('not_found', `Organisasi "${config.org}" tidak ditemukan atau tidak dapat diakses akun GitHub ini`)
     await db.meta.bulkPut([
       { key: 'orgLogin', value: data.organization.login },
       { key: 'orgId', value: data.organization.id },
@@ -307,7 +306,9 @@ export async function ensureStatusMappings(db: KpiDb, projectId: string, statuse
   const existing = await db.statusMappings.bulkGet(ids)
   const fresh: StatusMapping[] = []
   statuses.forEach((s, i) => {
-    if (!existing[i]) {
+    const e = existing[i]
+    // Saran yang belum pernah diubah pengguna boleh diperbarui bila aturan saran berubah.
+    if (!e || (e.isSuggested && e.category === 'unmapped' && suggestStatusCategory(s) !== 'unmapped')) {
       fresh.push({ id: ids[i], projectId, githubStatusName: s, category: suggestStatusCategory(s), isSuggested: true })
     }
   })

@@ -81,6 +81,11 @@ export interface WorkItem {
   isDeleted: 0 | 1
   isArchived: boolean
   lastSeenRunId: string | null
+  /**
+   * Periode task 'YYYY-MM' dari field project Month + Years (mis. "Oktober" + "2026" -> "2026-10").
+   * Null bila field kosong; item lama tanpa nilai ini memakai tanggal selesai sebagai periode.
+   */
+  periodMonth?: string | null
 }
 
 export interface StatusHistory {

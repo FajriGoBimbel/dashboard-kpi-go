@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { StatusMapping, WorkItem } from '../src/db/types'
-import { computeKpis, ratio, stats, type Filters, type KpiData } from '../src/domain/kpi'
+import { computeKpis, ratio, scopeItems, stats, type Filters, type KpiData } from '../src/domain/kpi'
+import { periodMonthOf } from '../src/domain/period'
 import { suggestStatusCategory } from '../src/domain/statusMapping'
 
 const TZ = 'Asia/Jakarta'
@@ -55,7 +56,7 @@ function data(items: WorkItem[], extra: Partial<KpiData> = {}): KpiData {
   return { items, history: [], reviews: [], iterations: [], mappings, teams: [], targets: [], members: [], ...extra }
 }
 
-const filters: Filters = { projectIds: [], iterationId: null, teamId: null, memberId: null, categories: [], labels: [], from: '2026-11-01', to: '2026-11-30' }
+const filters: Filters = { projectIds: [], iterationId: null, teamId: null, memberIds: [], categories: [], statuses: [], from: '2026-11-01', to: '2026-11-30' }
 const NOW = new Date('2026-11-20T05:00:00Z')
 
 describe('statistik', () => {
@@ -174,6 +175,74 @@ describe('Target & filter tim', () => {
   })
 })
 
+describe('Periode task = field Month/Years project, PR bukan task', () => {
+  const oct: Filters = { ...filters, from: '2026-10-01', to: '2026-10-31' }
+  const items = [
+    // Month Oktober, selesai November -> tetap task Oktober.
+    item('a', { periodMonth: '2026-10', currentStatus: 'Done', state: 'closed', closedAt: '2026-11-03T03:00:00Z', storyPoints: 3 }),
+    // Month Oktober, belum selesai -> dihitung di Total Task, tidak di Throughput.
+    item('b', { periodMonth: '2026-10', currentStatus: 'In Progress' }),
+    // Month September tapi selesai Oktober -> bukan task Oktober.
+    item('c', { periodMonth: '2026-09', currentStatus: 'Done', state: 'closed', closedAt: '2026-10-10T03:00:00Z', storyPoints: 5 }),
+    // Tanpa Month/Years di project yang memakai field itu -> tidak masuk periode (seperti filter GitHub).
+    item('n', { periodMonth: null, currentStatus: 'Done', state: 'closed', closedAt: '2026-10-21T03:00:00Z', storyPoints: 9 }),
+    item('d', { periodMonth: '2026-10', currentStatus: 'Done', state: 'closed', closedAt: '2026-10-20T03:00:00Z', storyPoints: 1 }),
+    // PR dengan Month Oktober: bukan task, hanya untuk PR Merge Time.
+    item('pr', { type: 'pull_request', periodMonth: '2026-10', currentStatus: 'Done', state: 'merged', githubCreatedAt: '2026-10-04T03:00:00Z', mergedAt: '2026-10-05T03:00:00Z', closedAt: '2026-10-05T03:00:00Z', storyPoints: 8 }),
+  ]
+  const r = computeKpis(data(items), oct, TZ, NOW)
+
+  it('Total Task, Throughput, SP mengikuti Month/Years', () => {
+    expect(r.kpis.total_tasks.itemIds.sort()).toEqual(['a', 'b', 'd'])
+    expect(r.kpis.throughput.itemIds.sort()).toEqual(['a', 'd'])
+    expect(r.kpis.total_sp_done.value).toBe(4)
+    expect(r.scopeCount).toBe(3)
+  })
+  it('PR tidak dihitung sebagai task tapi dipakai untuk PR Merge Time', () => {
+    expect(r.kpis.wip.itemIds).toEqual(['b'])
+    expect(r.kpis.pr_merge_time.value).toBe(24)
+  })
+  it('periode pembanding = bulan sebelumnya', () => {
+    expect(r.previousRange).toEqual({ from: '2026-09-01', to: '2026-09-30' })
+    expect(r.kpis.total_tasks.previous).toBe(1)
+  })
+  it('kontribusi: jumlah task per anggota', () => {
+    expect(r.members).toMatchObject([{ memberId: 'u1', tasks: 3, itemsDone: 2, spDone: 4 }])
+  })
+})
+
+describe('Filter beberapa anggota', () => {
+  it('task milik salah satu anggota terpilih, kontribusi hanya anggota terpilih', () => {
+    const items = [
+      item('a', { assigneeIds: ['u1'], currentStatus: 'Done', state: 'closed', closedAt: '2026-11-05T00:00:00Z' }),
+      item('b', { assigneeIds: ['u2', 'u3'], currentStatus: 'Done', state: 'closed', closedAt: '2026-11-05T00:00:00Z' }),
+      item('c', { assigneeIds: ['u3'], currentStatus: 'Done', state: 'closed', closedAt: '2026-11-05T00:00:00Z' }),
+    ]
+    const r = computeKpis(data(items), { ...filters, memberIds: ['u1', 'u2'] }, TZ, NOW)
+    expect(r.kpis.total_tasks.itemIds.sort()).toEqual(['a', 'b'])
+    expect(r.members.map((m) => m.memberId)).toEqual(['u1', 'u2'])
+  })
+})
+
+describe('Filter status', () => {
+  it('hanya task dengan status GitHub terpilih', () => {
+    const items = [item('a', { currentStatus: 'Production' }), item('b', { currentStatus: 'On Staging' }), item('c', { currentStatus: 'Todo' }), item('d', { currentStatus: null })]
+    expect(scopeItems(data(items), { ...filters, statuses: ['Production', 'On Staging'] }).map((x) => x.id)).toEqual(['a', 'b'])
+    expect(scopeItems(data(items), filters).map((x) => x.id)).toEqual(['a', 'b', 'c', 'd'])
+  })
+})
+
+describe('parse Month/Years', () => {
+  it.each([
+    ['Oktober', '2026', '2026-10'],
+    ['november', '2026', '2026-11'],
+    ['Agt', '2025', '2025-08'],
+    ['3', '2026', '2026-03'],
+    ['Oktober', null, null],
+    ['Bulan', '2026', null],
+  ])('%s %s -> %s', (m, y, out) => expect(periodMonthOf(m, y)).toBe(out))
+})
+
 describe('Zona waktu periode', () => {
   it('item selesai 31 Okt 18:00 UTC = 1 Nov WIB masuk periode November', () => {
     const items = [item('a', { currentStatus: 'Done', state: 'closed', closedAt: '2026-10-31T18:00:00Z' })]
@@ -190,6 +259,9 @@ describe('Saran mapping status', () => {
     ['Done ✅', 'done'],
     ['Todo', 'backlog'],
     ['Backlog', 'backlog'],
+    ['Production', 'done'],
+    ['On Staging', 'in_review'],
+    ['ready to merge', 'in_review'],
     ['Blocked', 'unmapped'],
   ])('%s -> %s', (n, c) => expect(suggestStatusCategory(n)).toBe(c))
 })

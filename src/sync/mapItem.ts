@@ -1,5 +1,6 @@
 import type { AppConfig } from '../config/env'
 import type { Member, PrReview, StoryPointMaster, WorkItem } from '../db/types'
+import { periodMonthOf } from '../domain/period'
 import { computeStoryPoints } from '../domain/storyPoint'
 import type { GhContent, GhFieldValue, GhProjectItem, GhUser } from './queries'
 
@@ -23,6 +24,8 @@ function stringValue(v: GhFieldValue | undefined): string | null {
   const s = v?.name ?? v?.text
   return s && s.trim() ? s.trim() : null
 }
+
+const numberText = (v: GhFieldValue | undefined) => (typeof v?.number === 'number' ? String(v.number) : null)
 
 export interface MappedItem {
   item: WorkItem
@@ -133,6 +136,7 @@ export function mapProjectItem(
     isDeleted: 0,
     isArchived: gh.isArchived,
     lastSeenRunId: runId,
+    periodMonth: periodMonthOf(stringValue(fieldValue(values, fields.month)), stringValue(fieldValue(values, fields.year)) ?? numberText(fieldValue(values, fields.year))),
   }
   return { item, reviews, members }
 }

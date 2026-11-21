@@ -61,7 +61,7 @@ export const PROJECT_ITEMS_QUERY = /* GraphQL */ `
           pageInfo { hasNextPage endCursor }
           nodes {
             id type isArchived createdAt updatedAt
-            fieldValues(first: 30) {
+            fieldValues(first: 50) {
               nodes {
                 __typename
                 ... on ProjectV2ItemFieldSingleSelectValue { name ${FIELD_NAME} }

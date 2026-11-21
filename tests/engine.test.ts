@@ -6,11 +6,10 @@ import { recomputeAllStoryPoints, runSync } from '../src/sync/engine'
 import type { GhProjectItem } from '../src/sync/queries'
 
 const config: AppConfig = {
-  token: 'test-token',
   org: 'acme',
   projectNumbers: [1],
   pollIntervalMinutes: 10,
-  fields: { status: 'Status', category: 'Kategori', level: 'Level', estimateHours: 'ESTIMASI (Hours)', dueDate: 'Due Date' },
+  fields: { status: 'Status', category: 'Kategori', level: 'Level', estimateHours: 'ESTIMASI (Hours)', dueDate: 'Due Date', month: 'Month', year: 'Years' },
   timezone: 'Asia/Jakarta',
 }
 
@@ -54,11 +53,12 @@ interface Scenario {
 }
 
 function mockFetch(s: Scenario) {
-  const calls: { query: string; variables: Record<string, unknown>; auth: string | null }[] = []
+  const calls: { url: string; query: string; variables: Record<string, unknown>; auth: string | null; client: string | null }[] = []
   let failed = false
-  const fetchImpl = (async (_url: string, init: RequestInit) => {
+  const fetchImpl = (async (url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body)) as { query: string; variables: Record<string, unknown> }
-    calls.push({ ...body, auth: new Headers(init.headers).get('Authorization') })
+    const h = new Headers(init.headers)
+    calls.push({ url, ...body, auth: h.get('Authorization'), client: h.get('X-Team-Kpi') })
     const json = (data: unknown) => new Response(JSON.stringify({ data: { ...(data as object), rateLimit: rate } }), { status: 200 })
     if (s.status) return new Response('{}', { status: s.status })
     if (body.query.includes('ValidateOrg')) return json({ viewer: { login: 'bot' }, organization: { id: 'O1', login: 'acme' } })
@@ -114,7 +114,8 @@ describe('Sync engine', () => {
     })
     const r = await runSync(db, config, opts(fetchImpl))
     expect(r).toMatchObject({ ok: true, itemsProcessed: 3 })
-    expect(calls.every((c) => c.auth === 'Bearer test-token')).toBe(true)
+    // Browser hanya memanggil proxy lokal tanpa token; token ditambahkan di server.
+    expect(calls.every((c) => c.url === '/api/github/graphql' && c.auth === null && c.client === '1')).toBe(true)
 
     const a = await db.workItems.get('A1')
     expect(a).toMatchObject({ storyPoints: 2, spStatus: 'complete', taskCategory: 'bug', level: 'simple', state: 'closed', assigneeIds: ['U1'] })
@@ -131,9 +132,6 @@ describe('Sync engine', () => {
     expect(runs).toHaveLength(1)
     expect(runs[0]).toMatchObject({ runType: 'backfill', status: 'success', itemsProcessed: 3 })
     expect(await db.statusHistory.count()).toBe(3)
-    // Token tidak pernah disimpan di IndexedDB (NFR-04).
-    const dump = JSON.stringify([await db.meta.toArray(), runs])
-    expect(dump).not.toContain('test-token')
   })
 
   it('inkremental: idempoten, mencatat transisi status observed, soft delete item yang hilang', async () => {
@@ -180,6 +178,17 @@ describe('Sync engine', () => {
     expect(r.errors[0]).toContain('401')
     expect(await db.workItems.count()).toBe(1)
     expect((await db.meta.get('consecutiveFailures'))?.value).toBe(1)
+  })
+
+  it('periode task dari field Month + Years project', async () => {
+    const a = ghItem('A1', { status: 'Done' })
+    a.fieldValues.nodes.push(
+      { __typename: 'ProjectV2ItemFieldSingleSelectValue', name: 'Oktober', field: { name: 'Month' } },
+      { __typename: 'ProjectV2ItemFieldSingleSelectValue', name: '2026', field: { name: 'Years' } },
+    )
+    await runSync(db, config, opts(mockFetch({ pages: [[a, ghItem('B2', { status: 'Todo' })]] }).fetchImpl))
+    expect((await db.workItems.get('A1'))?.periodMonth).toBe('2026-10')
+    expect((await db.workItems.get('B2'))?.periodMonth).toBeNull()
   })
 
   it('master SP berubah -> SP seluruh item dihitung ulang', async () => {

@@ -8,7 +8,7 @@ import { FilterBar } from '../components/FilterBar'
 import { KpiCard } from '../components/KpiCard'
 import { PageHeader, SyncButton } from '../components/Layout'
 import { EmptyState, KpiSkeleton } from '../components/States'
-import { useFilters } from '../filters'
+import { periodLabel, useFilters } from '../filters'
 import { fmtDate } from '../format'
 import { useItemCount, useProjects } from '../hooks'
 
@@ -24,7 +24,7 @@ export function OverviewPage() {
     <>
       <PageHeader
         title="Overview KPI Tim"
-        subtitle={`Periode ${fmtDate(filters.from)} – ${fmtDate(filters.to)}${result ? ` · dibanding ${fmtDate(result.previousRange.from)} – ${fmtDate(result.previousRange.to)}` : ''}`}
+        subtitle={`Periode ${periodLabel(filters.from, filters.to) ?? `${fmtDate(filters.from)} – ${fmtDate(filters.to)}`} (field Month/Years project)${result ? ` · dibanding ${periodLabel(result.previousRange.from, result.previousRange.to) ?? `${fmtDate(result.previousRange.from)} – ${fmtDate(result.previousRange.to)}`}` : ''}`}
         actions={
           <>
             <button className="btn" onClick={() => window.print()}>
@@ -46,7 +46,7 @@ export function OverviewPage() {
             <div className="card flex flex-wrap items-center gap-x-6 gap-y-2 border-warn/40 bg-warn-soft p-3 text-sm text-warn" role="alert">
               {result.spIncompleteCount > 0 && (
                 <span>
-                  <strong>{result.spIncompleteCount}</strong> item dalam filter belum lengkap/tidak dikenal (kategori, level, atau jam), SP-nya tidak dihitung.{' '}
+                  <strong>{result.spIncompleteCount}</strong> task pada periode ini belum lengkap/tidak dikenal (kategori, level, atau jam), SP-nya tidak dihitung.{' '}
                   <Link to={{ pathname: '/perlu-dilengkapi', search }} className="font-medium underline">
                     Lihat daftar "Perlu dilengkapi"
                   </Link>
@@ -94,7 +94,7 @@ export function OverviewPage() {
           )}
           {result && (
             <p className="text-xs text-muted">
-              {result.scopeCount} item dalam filter · dihitung dalam {result.computedMs} ms di Web Worker. Cycle/Lead Time menampilkan median; rata-rata dan p85 ada di kartu.
+              {result.scopeCount} task pada periode (PR tidak dihitung sebagai task) · dihitung dalam {result.computedMs} ms di Web Worker. Cycle/Lead Time menampilkan median; rata-rata dan p85 ada di kartu.
             </p>
           )}
         </div>
