@@ -608,6 +608,8 @@ export interface KpiResult {
   sprint: SprintReport | null
   members: MemberContribution[]
   scopeCount: number
+  /** Task pada periode yang belum Done (belum Production). */
+  openTaskIds: string[]
   spIncompleteCount: number
   unmappedStatuses: string[]
   previousRange: { from: string; to: string }
@@ -725,6 +727,7 @@ export function computeKpis(data: KpiData, f: Filters, tz: string, now: Date = n
     sprint,
     members: memberContributions(items, data, ctx, r, f, prPool),
     scopeCount: current.total_tasks.value ?? 0,
+    openTaskIds: current.total_tasks.itemIds.filter((id) => ctx.derived.get(id)?.category !== 'done'),
     // Hanya task pada periode, agar angka peringatan sesuai dengan yang sedang dilihat.
     spIncompleteCount: items.filter((it) => it.spStatus !== 'complete' && inPeriod(it, ctx, r)).length,
     unmappedStatuses: [...ctx.unmappedStatuses],

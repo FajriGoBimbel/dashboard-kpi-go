@@ -1,11 +1,16 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { KPI_KEYS, type KpiValue } from '../../domain/kpi'
+import { KPI_KEYS, type KpiKey, type KpiValue } from '../../domain/kpi'
+
+/** Kartu yang disembunyikan sementara (data project belum mendukung: tanpa Iteration/PR review). */
+const HIDDEN_CARDS = new Set<KpiKey>(['velocity', 'sprint_completion', 'cycle_time', 'pr_review_time', 'wip'])
+const VISIBLE_KPIS = KPI_KEYS.filter((k) => !HIDDEN_CARDS.has(k))
 import { useKpis } from '../../kpi/useKpis'
 import * as Charts from '../components/Charts'
 import { DrillDown } from '../components/DrillDown'
 import { FilterBar } from '../components/FilterBar'
 import { KpiCard } from '../components/KpiCard'
+import { OpenTasks } from '../components/OpenTasks'
 import { PageHeader, SyncButton } from '../components/Layout'
 import { EmptyState, KpiSkeleton } from '../components/States'
 import { periodLabel, useFilters } from '../filters'
@@ -74,7 +79,7 @@ export function OverviewPage() {
             <KpiSkeleton />
           ) : (
             <section aria-label="Kartu KPI" className={`grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 ${loading ? 'opacity-60' : ''}`}>
-              {KPI_KEYS.map((k) => (
+              {VISIBLE_KPIS.map((k) => (
                 <KpiCard key={k} kpi={result.kpis[k]} onOpen={setOpen} />
               ))}
             </section>
@@ -83,8 +88,8 @@ export function OverviewPage() {
           {result && (
             <div className="grid gap-4 lg:grid-cols-2">
               <section className="card p-4">
-                <h2 className="mb-2 text-sm font-semibold">Velocity per sprint</h2>
-                <Charts.VelocityChart data={result.velocity} />
+                <h2 className="mb-2 text-sm font-semibold">Task belum Production ({result.openTaskIds.length})</h2>
+                <OpenTasks ids={result.openTaskIds} />
               </section>
               <section className="card p-4">
                 <h2 className="mb-2 text-sm font-semibold">Tren SP selesai &amp; throughput</h2>
@@ -94,7 +99,7 @@ export function OverviewPage() {
           )}
           {result && (
             <p className="text-xs text-muted">
-              {result.scopeCount} task pada periode (PR tidak dihitung sebagai task) · dihitung dalam {result.computedMs} ms di Web Worker. Cycle/Lead Time menampilkan median; rata-rata dan p85 ada di kartu.
+              {result.scopeCount} task pada periode (PR tidak dihitung sebagai task) · dihitung dalam {result.computedMs} ms di Web Worker. Lead Time menampilkan median; rata-rata dan p85 ada di kartu.
             </p>
           )}
         </div>

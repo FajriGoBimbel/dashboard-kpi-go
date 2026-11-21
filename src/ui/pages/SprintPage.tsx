@@ -1,6 +1,3 @@
-import { useLiveQuery } from 'dexie-react-hooks'
-import { db } from '../../db/db'
-import type { WorkItem } from '../../db/types'
 import { addDaysStr } from '../../domain/time'
 import { useKpis } from '../../kpi/useKpis'
 import { BurnChart, VelocityChart } from '../components/Charts'
@@ -10,10 +7,7 @@ import { PageHeader } from '../components/Layout'
 import { KpiSkeleton } from '../components/States'
 import { useFilters } from '../filters'
 import { fmtDate, fmtNumber } from '../format'
-
-function useItems(ids: string[]) {
-  return useLiveQuery(async () => (ids.length ? (await db.workItems.bulkGet(ids)).filter((x): x is WorkItem => !!x) : []), [ids.join(',')], [])
-}
+import { useItems } from '../hooks'
 
 /** Sprint Report: burndown/burnup SP, completion rate, carry-over (FR-15). */
 export function SprintPage() {

@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
-import type { Member, StoryPointMaster } from '../db/types'
+import type { Member, StoryPointMaster, WorkItem } from '../db/types'
 import type { SyncProgress } from '../sync/engine'
 
 export function useProjects() {
@@ -34,4 +34,9 @@ export function useSyncProgress() {
 
 export function useItemCount(): number | undefined {
   return useLiveQuery(() => db.workItems.where('isDeleted').equals(0).count())
+}
+
+/** Ambil item berdasarkan id (urutan mengikuti ids). */
+export function useItems(ids: string[]): WorkItem[] {
+  return useLiveQuery(async () => (ids.length ? (await db.workItems.bulkGet(ids)).filter((x): x is WorkItem => !!x) : []), [ids.join(',')], [])
 }

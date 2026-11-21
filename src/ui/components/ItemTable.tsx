@@ -4,6 +4,8 @@ import { fmtDate, fmtNumber } from '../format'
 import { useMaster, useProjects } from '../hooks'
 
 export function SpBreakdown({ item, master }: { item: WorkItem; master: Map<string, StoryPointMaster> }) {
+  // PR bukan task: kategori/level/jam ada di issue project, jadi SP tidak berlaku untuk PR.
+  if (item.type === 'pull_request') return <span className="text-xs text-muted" title="PR tidak memiliki SP; SP dihitung dari task di project">PR · tanpa SP</span>
   if (item.spStatus !== 'complete') {
     return (
       <span className="badge bg-warn-soft text-warn" title={item.spMissing.join(', ')}>
@@ -74,7 +76,7 @@ export function ItemTable({ items, showMissing, empty = 'Tidak ada item.' }: Pro
               <td>
                 <SpBreakdown item={it} master={master} />
               </td>
-              {showMissing && <td className="text-xs text-bad">{it.spMissing.join(', ')}</td>}
+              {showMissing && <td className="text-xs text-bad">{it.type === 'pull_request' ? '' : it.spMissing.join(', ')}</td>}
               <td className="whitespace-nowrap text-xs text-muted">{fmtDate(it.closedAt ?? it.mergedAt)}</td>
             </tr>
           ))}
