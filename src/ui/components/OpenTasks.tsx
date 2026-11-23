@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { appTimezone } from '../../config/env'
-import { localDate } from '../../domain/time'
+import { diffDaysStr, localDate } from '../../domain/time'
 import { fmtDate } from '../format'
 import { useItems, useMembers } from '../hooks'
 
@@ -22,11 +22,13 @@ export function OpenTasks({ ids }: { ids: string[] }) {
             <th>Assignee</th>
             <th>Status</th>
             <th>Target</th>
+            <th className="text-right">Lewat</th>
           </tr>
         </thead>
         <tbody>
           {sorted.map((it) => {
-            const overdue = !!it.dueDate && it.dueDate < today
+            const late = it.dueDate ? diffDaysStr(it.dueDate, today) : null
+            const overdue = late !== null && late > 0
             return (
               <tr key={it.id}>
                 <td className="max-w-xs">
@@ -43,7 +45,9 @@ export function OpenTasks({ ids }: { ids: string[] }) {
                 <td className="whitespace-nowrap text-xs">{it.currentStatus ?? '-'}</td>
                 <td className={`whitespace-nowrap text-xs ${overdue ? 'font-semibold text-bad' : ''}`}>
                   {fmtDate(it.dueDate)}
-                  {overdue && ' (lewat)'}
+                </td>
+                <td className={`whitespace-nowrap text-right text-xs tabular-nums ${overdue ? 'font-semibold text-bad' : 'text-muted'}`}>
+                  {late === null ? '-' : overdue ? `${late} hari` : late === 0 ? 'hari ini' : `sisa ${-late} hari`}
                 </td>
               </tr>
             )
@@ -51,5 +55,56 @@ export function OpenTasks({ ids }: { ids: string[] }) {
         </tbody>
       </table>
     </div>
+  )
+}
+
+/** Task Rejected pada periode: dianggap selesai pada tanggal status berubah ke Rejected, tidak dihitung di KPI. */
+export function RejectedTasks({ rejected }: { rejected: { id: string; rejectedAt: string }[] }) {
+  const items = useItems(rejected.map((x) => x.id))
+  const members = useMembers()
+  const login = new Map(members.map((m) => [m.id, m.login]))
+  const byId = new Map(items.map((it) => [it.id, it]))
+  if (!rejected.length) return null
+  return (
+    <details className="mt-3 rounded-md border border-line">
+      <summary className="cursor-pointer px-3 py-2 text-sm font-medium">
+        Task Rejected ({rejected.length}) <span className="font-normal text-muted">· dianggap selesai, tidak dihitung di KPI</span>
+      </summary>
+      <div className="max-h-60 overflow-auto">
+        <table className="table">
+          <thead className="sticky top-0 bg-panel">
+            <tr>
+              <th>Task</th>
+              <th>Assignee</th>
+              <th>Status</th>
+              <th>Selesai (Rejected)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rejected.map(({ id, rejectedAt }) => {
+              const it = byId.get(id)
+              if (!it) return null
+              return (
+                <tr key={id}>
+                  <td className="max-w-xs">
+                    {it.url ? (
+                      <a href={it.url} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">
+                        {it.title}
+                      </a>
+                    ) : (
+                      it.title
+                    )}
+                    <div className="text-xs text-muted">{it.number ? `#${it.number}` : '(draft)'}</div>
+                  </td>
+                  <td className="text-xs">{it.assigneeIds.map((a) => login.get(a) ?? a).join(', ') || '-'}</td>
+                  <td className="whitespace-nowrap text-xs">{it.currentStatus ?? '-'}</td>
+                  <td className="whitespace-nowrap text-xs">{fmtDate(rejectedAt)}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </details>
   )
 }

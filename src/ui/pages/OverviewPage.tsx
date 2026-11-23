@@ -10,7 +10,8 @@ import * as Charts from '../components/Charts'
 import { DrillDown } from '../components/DrillDown'
 import { FilterBar } from '../components/FilterBar'
 import { KpiCard } from '../components/KpiCard'
-import { OpenTasks } from '../components/OpenTasks'
+import { Leaderboard } from '../components/Leaderboard'
+import { OpenTasks, RejectedTasks } from '../components/OpenTasks'
 import { PageHeader, SyncButton } from '../components/Layout'
 import { EmptyState, KpiSkeleton } from '../components/States'
 import { periodLabel, useFilters } from '../filters'
@@ -86,10 +87,18 @@ export function OverviewPage() {
           )}
 
           {result && (
+            <section className="card p-4" aria-label="Leaderboard anggota">
+              <h2 className="mb-3 text-sm font-semibold">Leaderboard anggota</h2>
+              <Leaderboard members={result.members} period={periodLabel(filters.from, filters.to) ?? `${fmtDate(filters.from)} – ${fmtDate(filters.to)}`} />
+            </section>
+          )}
+
+          {result && (
             <div className="grid gap-4 lg:grid-cols-2">
               <section className="card p-4">
                 <h2 className="mb-2 text-sm font-semibold">Task belum Production ({result.openTaskIds.length})</h2>
                 <OpenTasks ids={result.openTaskIds} />
+                <RejectedTasks rejected={result.rejected} />
               </section>
               <section className="card p-4">
                 <h2 className="mb-2 text-sm font-semibold">Tren SP selesai &amp; throughput</h2>

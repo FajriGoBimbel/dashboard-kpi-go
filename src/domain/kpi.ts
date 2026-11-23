@@ -11,6 +11,7 @@ import type {
 } from '../db/types'
 import { addMonths, monthEnd, monthsBetween } from './period'
 import { round2 } from './storyPoint'
+import { suggestStatusCategory } from './statusMapping'
 import { addDaysStr, dayStartIso, diffDaysStr, hoursBetween, localDate } from './time'
 
 /** KPI Engine: fungsi murni, tanpa akses DB/UI (PRD §3.4, §3.8). */
@@ -127,6 +128,8 @@ export interface ItemDerived {
   category: StatusCategory
   doneAt: string | null
   doneEstimated: boolean
+  /** Waktu status berubah ke kategori Rejected (hanya untuk task rejected). */
+  rejectedAt: string | null
   startedAt: string | null
   startedEstimated: boolean
 }
@@ -135,7 +138,9 @@ export function buildContext(data: KpiData) {
   const mapping = new Map(data.mappings.map((m) => [m.id, m.category]))
   const catOf = (projectId: string, status: string | null): StatusCategory => {
     if (status === null) return 'unmapped'
-    return mapping.get(`${projectId}:${status}`) ?? 'unmapped'
+    const c = mapping.get(`${projectId}:${status}`) ?? 'unmapped'
+    // Status "Rejected" yang belum dipetakan langsung dikenali, tanpa perlu sync ulang.
+    return c === 'unmapped' && suggestStatusCategory(status) === 'rejected' ? 'rejected' : c
   }
 
   const historyByItem = new Map<string, StatusHistory[]>()
@@ -173,6 +178,12 @@ export function buildContext(data: KpiData) {
       }
     }
 
+    let rejectedAt: string | null = null
+    if (category === 'rejected') {
+      for (let i = hist.length - 1; i >= 0 && !rejectedAt; i--) if (catOf(it.projectId, hist[i].toStatus) === 'rejected') rejectedAt = hist[i].changedAt
+      rejectedAt ??= it.closedAt ?? it.githubUpdatedAt
+    }
+
     let startedAt: string | null = null
     let startedEstimated = false
     for (const h of hist) {
@@ -183,7 +194,7 @@ export function buildContext(data: KpiData) {
         break
       }
     }
-    derived.set(it.id, { category, doneAt, doneEstimated, startedAt, startedEstimated })
+    derived.set(it.id, { category, doneAt, doneEstimated, rejectedAt, startedAt, startedEstimated })
   }
 
   const unmappedStatuses = new Set<string>()
@@ -557,9 +568,25 @@ export interface MemberContribution {
   wip: number
   reviews: number
   spIncomplete: number
+  /** Task selesai yang punya Target Date. */
+  doneWithDue: number
+  /** Task selesai paling lambat pada Target Date. */
+  doneOnTime: number
+  /** Task periode yang belum Done dan sudah lewat Target Date. */
+  overdueOpen: number
+  overdueOpenIds: string[]
 }
 
-export function memberContributions(items: WorkItem[], data: KpiData, ctx: KpiContext, r: Range, f: Filters, prPool: WorkItem[] = items): MemberContribution[] {
+export function memberContributions(
+  items: WorkItem[],
+  data: KpiData,
+  ctx: KpiContext,
+  r: Range,
+  f: Filters,
+  prPool: WorkItem[] = items,
+  tz = 'Asia/Jakarta',
+  today = localDate(new Date(), tz),
+): MemberContribution[] {
   const rows = new Map<string, MemberContribution>()
   const team = f.teamId ? new Set(data.teams.find((t) => t.id === f.teamId)?.memberIds ?? []) : null
   const membersById = new Map(data.members.map((m) => [m.id, m]))
@@ -567,7 +594,7 @@ export function memberContributions(items: WorkItem[], data: KpiData, ctx: KpiCo
     let x = rows.get(id)
     if (!x) {
       const m = membersById.get(id)
-      x = { memberId: id, login: m?.login ?? id, name: m?.name ?? null, avatarUrl: m?.avatarUrl ?? null, isActive: m?.isActive ?? true, tasks: 0, spDone: 0, itemsDone: 0, wip: 0, reviews: 0, spIncomplete: 0 }
+      x = { memberId: id, login: m?.login ?? id, name: m?.name ?? null, avatarUrl: m?.avatarUrl ?? null, isActive: m?.isActive ?? true, tasks: 0, spDone: 0, itemsDone: 0, wip: 0, reviews: 0, spIncomplete: 0, doneWithDue: 0, doneOnTime: 0, overdueOpen: 0, overdueOpenIds: [] }
       rows.set(id, x)
     }
     return x
@@ -586,6 +613,14 @@ export function memberContributions(items: WorkItem[], data: KpiData, ctx: KpiCo
         x.itemsDone++
         if (it.spStatus === 'complete' && it.storyPoints !== null) x.spDone = round2(x.spDone + it.storyPoints)
         else x.spIncomplete++
+        if (it.dueDate && d.doneAt) {
+          x.doneWithDue++
+          if (localDate(d.doneAt, tz) <= it.dueDate) x.doneOnTime++
+        }
+      } else if (it.dueDate && it.dueDate < today) {
+        const x = row(a)
+        x.overdueOpen++
+        x.overdueOpenIds.push(it.id)
       }
     }
   }
@@ -610,6 +645,8 @@ export interface KpiResult {
   scopeCount: number
   /** Task pada periode yang belum Done (belum Production). */
   openTaskIds: string[]
+  /** Task pada periode berstatus Rejected (tidak dihitung), terbaru dulu. */
+  rejected: { id: string; rejectedAt: string }[]
   spIncompleteCount: number
   unmappedStatuses: string[]
   previousRange: { from: string; to: string }
@@ -632,9 +669,16 @@ export function computeKpis(data: KpiData, f: Filters, tz: string, now: Date = n
   const t0 = performance.now()
   const today = localDate(now, tz)
   const ctx = buildContext(data)
-  const items = scopeItems(data, f)
-  const prPool = scopeItems(data, f, true)
   const r = toRange(f.from, f.to, tz)
+  // Task Rejected dianggap selesai tapi tidak masuk perhitungan KPI mana pun.
+  const isRejected = (it: WorkItem) => ctx.derived.get(it.id)?.category === 'rejected'
+  const scoped = scopeItems(data, f)
+  const items = scoped.filter((it) => !isRejected(it))
+  const prPool = scopeItems(data, f, true).filter((it) => !isRejected(it))
+  const rejected = scoped
+    .filter((it) => isRejected(it) && inPeriod(it, ctx, r))
+    .map((it) => ({ id: it.id, rejectedAt: ctx.derived.get(it.id)!.rejectedAt! }))
+    .sort((a, b) => b.rejectedAt.localeCompare(a.rejectedAt))
 
   // Periode pembanding: jumlah bulan yang sama sebelumnya bila rentang = bulan penuh, selain itu jumlah hari.
   let prevFrom: string
@@ -651,6 +695,7 @@ export function computeKpis(data: KpiData, f: Filters, tz: string, now: Date = n
     prevFrom = addDaysStr(prevTo, -(len - 1))
   }
   const current = computePeriodKpis(items, data, ctx, r, prPool)
+  if (rejected.length) current.total_tasks.note += ` · ${rejected.length} Rejected tidak dihitung`
   const previous = computePeriodKpis(items, data, ctx, toRange(prevFrom, prevTo, tz), prPool)
 
   const kpis = {} as Record<KpiKey, KpiValue>
@@ -725,9 +770,10 @@ export function computeKpis(data: KpiData, f: Filters, tz: string, now: Date = n
     trend: trendSeries(items, ctx, f, tz),
     velocity: series.slice(-12),
     sprint,
-    members: memberContributions(items, data, ctx, r, f, prPool),
+    members: memberContributions(items, data, ctx, r, f, prPool, tz, today),
     scopeCount: current.total_tasks.value ?? 0,
     openTaskIds: current.total_tasks.itemIds.filter((id) => ctx.derived.get(id)?.category !== 'done'),
+    rejected,
     // Hanya task pada periode, agar angka peringatan sesuai dengan yang sedang dilihat.
     spIncompleteCount: items.filter((it) => it.spStatus !== 'complete' && inPeriod(it, ctx, r)).length,
     unmappedStatuses: [...ctx.unmappedStatuses],

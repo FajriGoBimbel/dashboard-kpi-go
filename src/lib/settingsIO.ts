@@ -18,7 +18,7 @@ export const settingsFileSchema = z.object({
       id: z.string().min(1),
       projectId: z.string().min(1),
       githubStatusName: z.string().min(1),
-      category: z.enum(['backlog', 'in_progress', 'in_review', 'done', 'unmapped']),
+      category: z.enum(['backlog', 'in_progress', 'in_review', 'done', 'rejected', 'unmapped']),
       isSuggested: z.boolean().default(false),
     }),
   ),

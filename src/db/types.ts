@@ -1,4 +1,5 @@
-export type StatusCategory = 'backlog' | 'in_progress' | 'in_review' | 'done' | 'unmapped'
+/** `rejected`: task ditolak/dibatalkan; dianggap selesai (tanggal = saat status berubah) tapi tidak dihitung di KPI. */
+export type StatusCategory = 'backlog' | 'in_progress' | 'in_review' | 'done' | 'rejected' | 'unmapped'
 export type SpStatus = 'complete' | 'incomplete' | 'unmapped'
 export type Level = 'simple' | 'medium' | 'complex'
 export type ItemType = 'issue' | 'pull_request' | 'draft_issue'

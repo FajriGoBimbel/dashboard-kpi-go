@@ -50,6 +50,7 @@ const mappings: StatusMapping[] = [
   ['In Progress', 'in_progress'],
   ['In Review', 'in_review'],
   ['Done', 'done'],
+  ['Rejected', 'unmapped'],
 ].map(([n, c]) => ({ id: `${P}:${n}`, projectId: P, githubStatusName: n, category: c as StatusMapping['category'], isSuggested: false }))
 
 function data(items: WorkItem[], extra: Partial<KpiData> = {}): KpiData {
@@ -283,5 +284,52 @@ describe('Performa (NFR-02)', () => {
     const ms = performance.now() - t
     expect(r.kpis.throughput.value).toBe(2500)
     expect(ms).toBeLessThan(1000)
+  })
+})
+
+describe('Leaderboard & bintang', async () => {
+  const { buildLeaderboard, starAwards } = await import('../src/domain/leaderboard')
+  const m = (login: string, x: Partial<import('../src/domain/kpi').MemberContribution>) => ({
+    memberId: login, login, name: null, avatarUrl: null, isActive: true,
+    spDone: 0, itemsDone: 0, tasks: 0, wip: 0, reviews: 0, spIncomplete: 0, doneWithDue: 0, doneOnTime: 0, overdueOpen: 0, overdueOpenIds: [], ...x,
+  })
+  it('ranking SP lalu task; bintang dengan alasan; sampel kecil tidak ikut %', () => {
+    const rows = buildLeaderboard([
+      m('a', { spDone: 50, itemsDone: 10, tasks: 12, doneWithDue: 10, doneOnTime: 8 }),
+      m('b', { spDone: 40, itemsDone: 9, tasks: 9, doneWithDue: 9, doneOnTime: 9 }),
+      m('c', { spDone: 5, itemsDone: 2, tasks: 2, doneWithDue: 2, doneOnTime: 2 }),
+      m('d', { reviews: 3 }),
+    ])
+    expect(rows.map((r) => [r.login, r.rank])).toEqual([['a', 1], ['b', 2], ['c', 3]])
+    const stars = starAwards(rows)
+    expect(stars.map((s) => s.login)).toEqual(['a', 'b'])
+    expect(stars[0].reasons[0]).toContain('50 SP')
+    expect(stars[1].reasons.join(' ')).toMatch(/9 dari 9 task sudah Production \(100%\).*9 dari 9 task selesai/)
+  })
+})
+
+describe('Task Rejected: selesai pada tanggal reject, tidak dihitung', () => {
+  const oct: Filters = { ...filters, from: '2026-10-01', to: '2026-10-31' }
+  const items = [
+    item('a', { periodMonth: '2026-10', currentStatus: 'Done', state: 'closed', closedAt: '2026-10-05T03:00:00Z', storyPoints: 3 }),
+    item('rj', { periodMonth: '2026-10', currentStatus: 'Rejected', dueDate: '2026-10-02', storyPoints: 8, assigneeIds: ['u1'] }),
+  ]
+  const history = [{ workItemId: 'rj', fromStatus: 'In Progress', toStatus: 'Rejected', changedAt: '2026-10-09T02:00:00Z', source: 'github_event' as const }]
+  const r = computeKpis(data(items, { history }), oct, TZ, NOW)
+
+  it('tidak masuk Total Task / belum Production / overdue / leaderboard', () => {
+    expect(r.kpis.total_tasks.itemIds).toEqual(['a'])
+    expect(r.kpis.total_tasks.note).toContain('1 Rejected tidak dihitung')
+    expect(r.openTaskIds).toEqual([])
+    expect(r.kpis.total_sp_done.value).toBe(3)
+    expect(r.members.find((m) => m.memberId === 'u1')).toMatchObject({ tasks: 1, overdueOpen: 0 })
+    expect(r.unmappedStatuses).toEqual([])
+  })
+  it('tanggal selesai = saat status berubah ke Rejected', () => {
+    expect(r.rejected).toEqual([{ id: 'rj', rejectedAt: '2026-10-09T02:00:00Z' }])
+  })
+  it('saran kategori', () => {
+    expect(suggestStatusCategory('Rejected')).toBe('rejected')
+    expect(suggestStatusCategory('Dibatalkan')).toBe('rejected')
   })
 })
