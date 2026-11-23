@@ -2,8 +2,19 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { KPI_KEYS, type KpiKey, type KpiValue } from '../../domain/kpi'
 
-/** Kartu yang disembunyikan sementara (data project belum mendukung: tanpa Iteration/PR review). */
-const HIDDEN_CARDS = new Set<KpiKey>(['velocity', 'sprint_completion', 'cycle_time', 'pr_review_time', 'wip'])
+/** Kartu yang disembunyikan sementara dari Overview (KPI tetap dihitung; hapus dari daftar untuk menampilkan lagi). */
+const HIDDEN_CARDS = new Set<KpiKey>([
+  'velocity',
+  'sprint_completion',
+  'cycle_time',
+  'pr_review_time',
+  'wip',
+  'pr_merge_time',
+  'overdue_rate',
+  'lead_time',
+  'reopen_bug_rate',
+  'data_completeness',
+])
 const VISIBLE_KPIS = KPI_KEYS.filter((k) => !HIDDEN_CARDS.has(k))
 import { useKpis } from '../../kpi/useKpis'
 import * as Charts from '../components/Charts'
@@ -108,7 +119,7 @@ export function OverviewPage() {
           )}
           {result && (
             <p className="text-xs text-muted">
-              {result.scopeCount} task pada periode (PR tidak dihitung sebagai task) · dihitung dalam {result.computedMs} ms di Web Worker. Lead Time menampilkan median; rata-rata dan p85 ada di kartu.
+              {result.scopeCount} task pada periode (PR tidak dihitung sebagai task) · dihitung dalam {result.computedMs} ms di Web Worker.
             </p>
           )}
         </div>

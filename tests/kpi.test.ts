@@ -333,3 +333,24 @@ describe('Task Rejected: selesai pada tanggal reject, tidak dihitung', () => {
     expect(suggestStatusCategory('Dibatalkan')).toBe('rejected')
   })
 })
+
+describe('Kartu Kategori Bug', () => {
+  const oct: Filters = { ...filters, from: '2026-10-01', to: '2026-10-31' }
+  const r = computeKpis(
+    data([
+      item('b1', { periodMonth: '2026-10', taskCategory: 'bug', currentStatus: 'Done', state: 'closed', closedAt: '2026-10-05T03:00:00Z', storyPoints: 3 }),
+      item('b2', { periodMonth: '2026-10', taskCategory: 'bug', currentStatus: 'In Progress', storyPoints: 2 }),
+      item('b3', { periodMonth: '2026-10', taskCategory: 'bug', currentStatus: 'Todo', storyPoints: null, spStatus: 'incomplete' }),
+      item('f1', { periodMonth: '2026-10', taskCategory: 'feature', currentStatus: 'Done', state: 'closed', closedAt: '2026-10-05T03:00:00Z', storyPoints: 8 }),
+      item('b9', { periodMonth: '2026-09', taskCategory: 'bug', currentStatus: 'Todo', storyPoints: 5 }),
+    ]),
+    oct,
+    TZ,
+    NOW,
+  )
+  it('jumlah task bug periode + SP total dan SP Production', () => {
+    expect(r.kpis.bug_tasks.value).toBe(3)
+    expect(r.kpis.bug_tasks.itemIds.sort()).toEqual(['b1', 'b2', 'b3'])
+    expect(r.kpis.bug_tasks.note).toBe('SP 5 · 1 Production (3 SP)')
+  })
+})

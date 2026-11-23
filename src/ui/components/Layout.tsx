@@ -7,7 +7,7 @@ import { useMetaValue, useSyncProgress } from '../hooks'
 
 const NAV = [
   { to: '/', label: 'Overview' },
-  { to: '/sprint', label: 'Sprint Report' },
+  // { to: '/sprint', label: 'Sprint Report' },
   { to: '/kontribusi', label: 'Kontribusi Anggota' },
   { to: '/perlu-dilengkapi', label: 'Perlu dilengkapi' },
   { to: '/sync', label: 'Status Sinkronisasi' },

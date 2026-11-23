@@ -50,6 +50,7 @@ export interface Stats {
 export type KpiKey =
   | 'total_tasks'
   | 'total_sp_done'
+  | 'bug_tasks'
   | 'velocity'
   | 'sprint_completion'
   | 'throughput'
@@ -83,6 +84,7 @@ export interface KpiValue {
 export const KPI_META: Record<KpiKey, { label: string; description: string; better: 'higher' | 'lower' }> = {
   total_tasks: { label: 'Total Task', description: 'Jumlah task (issue/draft, bukan PR) pada periode menurut field Month/Years project, semua status', better: 'higher' },
   total_sp_done: { label: 'Total SP Done', description: 'Jumlah Story Point task Done pada periode (Month/Years project)', better: 'higher' },
+  bug_tasks: { label: 'Kategori Bug', description: 'Jumlah task berkategori Bug pada periode (semua status) beserta nilai SP-nya', better: 'lower' },
   velocity: { label: 'Velocity', description: 'Rata-rata SP Done per sprint (3 sprint selesai terakhir, atau sprint terpilih)', better: 'higher' },
   sprint_completion: { label: 'Sprint Completion', description: 'SP Done dibagi total SP yang direncanakan pada sprint', better: 'higher' },
   throughput: { label: 'Throughput', description: 'Jumlah task Done pada periode (Month/Years project)', better: 'higher' },
@@ -279,6 +281,7 @@ function inPeriod(it: WorkItem, ctx: KpiContext, r: Range): boolean {
 interface PeriodKpis {
   total_tasks: KpiValue
   total_sp_done: KpiValue
+  bug_tasks: KpiValue
   throughput: KpiValue
   cycle_time: KpiValue
   lead_time: KpiValue
@@ -393,6 +396,15 @@ export function computePeriodKpis(items: WorkItem[], data: KpiData, ctx: KpiCont
   reopen.value = ratio(bad.length, done.length)
   reopen.itemIds = bad.map((it) => it.id)
 
+  // Kategori Bug: jumlah task bug pada periode + nilai SP (selesai / seluruhnya)
+  const bugTasks = tasks.filter((it) => it.taskCategory === 'bug')
+  const bugDone = bugTasks.filter((it) => ctx.derived.get(it.id)!.category === 'done')
+  const spOf = (list: WorkItem[]) => round2(list.reduce((a, it) => a + (it.spStatus === 'complete' ? (it.storyPoints ?? 0) : 0), 0))
+  const bug = base('bug_tasks', 'items')
+  bug.value = bugTasks.length
+  bug.itemIds = bugTasks.map((it) => it.id)
+  bug.note = `SP ${spOf(bugTasks)} · ${bugDone.length} Production (${spOf(bugDone)} SP)`
+
   // Data completeness
   const comp = base('data_completeness', 'percent')
   comp.value = ratio(spDone.length, done.length)
@@ -402,6 +414,7 @@ export function computePeriodKpis(items: WorkItem[], data: KpiData, ctx: KpiCont
   return {
     total_tasks: totalTasks,
     total_sp_done: total,
+    bug_tasks: bug,
     throughput,
     cycle_time: cycle,
     lead_time: lead,
