@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
-import { useGithubSession } from '../../sync/session'
+import { logout, useGithubSession } from '../../sync/session'
 import { triggerSync, useSyncBusy } from '../../sync/syncClient'
 import { fmtDateTime, fmtRelative } from '../format'
 import { useMetaValue, useSyncProgress } from '../hooks'
@@ -56,6 +56,14 @@ function GithubBadge() {
     return (
       <span>
         GitHub: <strong>@{session.login}</strong>
+        {session.authMode !== 'gh' && (
+          <>
+            {' '}
+            <button className="underline" onClick={() => void logout()}>
+              Keluar
+            </button>
+          </>
+        )}
         {session.missingScopes.length > 0 && (
           <span className="text-bad"> (izin kurang: {session.missingScopes.join(', ')}, jalankan `gh auth refresh -s {session.missingScopes.join(',')}`)</span>
         )}

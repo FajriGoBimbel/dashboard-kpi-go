@@ -1,6 +1,6 @@
 # Team KPI Dashboard
 
-SPA (Vite + React + Bun) yang menghitung KPI tim dan Story Point dari GitHub Projects v2. Data disinkronkan dari browser ke IndexedDB; permintaan ke GitHub lewat proxy kecil di server Vite yang memakai sesi `gh`. Spesifikasi: [`PRD-Team-KPI-Dashboard.md`](./PRD-Team-KPI-Dashboard.md).
+SPA (Vite + React + Bun) yang menghitung KPI tim dan Story Point dari GitHub Projects v2. Data disinkronkan dari browser ke IndexedDB; permintaan ke GitHub lewat proxy kecil di server (lokal: sesi `gh`; Vercel: token server + password tim). Spesifikasi: [`PRD-Team-KPI-Dashboard.md`](./PRD-Team-KPI-Dashboard.md).
 
 ## Koneksi GitHub otomatis
 
@@ -15,7 +15,28 @@ gh auth refresh -s read:project,read:org
 - Token **tidak pernah dikirim ke browser** dan tidak ada di bundle. CSP `connect-src 'self'`.
 - Proxy hanya meneruskan **query baca** (mutation ditolak), mewajibkan header `X-Team-Kpi`, dan menolak origin lain.
 - Opsional untuk mesin tanpa `gh`: isi `GITHUB_TOKEN=` (tanpa awalan `VITE_`) di `.env.local`; nilainya hanya dibaca server.
-- Siapa pun yang dapat membuka server dashboard memakai akses GitHub akun tersebut. Jalankan hanya secara lokal atau di jaringan privat, jangan hosting publik. `dist/` statis saja tidak bisa sinkron (tidak ada proxy); pakai `bun run preview`.
+- Mode lokal: siapa pun yang dapat membuka server dashboard memakai akses GitHub akun tersebut, jadi jalankan hanya secara lokal/jaringan privat. Untuk hosting publik lihat **Deploy ke Vercel** di bawah.
+
+## Deploy ke Vercel (password tim)
+
+Di Vercel tidak ada `gh` CLI. Server memakai **satu token GitHub** yang disimpan di Vercel, dan dashboard dikunci dengan **satu password tim**. Proxy yang sama berjalan sebagai Vercel Functions (`api/` → `server/vercel.ts`). Tidak perlu membuat OAuth App.
+
+1. **Buat token** (akun yang punya akses ke project FE-TASK): GitHub → Settings → Developer settings → Personal access tokens → *Tokens (classic)* → scope `repo`, `read:org`, `read:project`.
+   Bisa juga memakai hasil `gh auth token`, tetapi token itu ikut tercabut bila akun tersebut `gh auth logout`.
+2. **Environment Variables** di Vercel → Settings:
+   - `GITHUB_TOKEN`: token dari langkah 1
+   - `DASHBOARD_PASSWORD`: password tim (≥ 10 karakter; makin panjang makin aman)
+   - semua `VITE_*` dari `.env.example` (dipakai saat build; `.env` tidak ikut ke Vercel)
+3. **Redeploy.** Tim membuka dashboard → isi password → dashboard sinkron otomatis. Sesi berlaku 7 hari; tombol *Keluar* di bagian atas.
+
+Keamanan:
+- `GITHUB_TOKEN` hanya dibaca server, tidak pernah dikirim ke browser. Setelah password benar, browser hanya mendapat cookie sesi terenkripsi (`HttpOnly; Secure; SameSite=Lax`).
+- Tanpa `DASHBOARD_PASSWORD`, token **tidak dipakai** (API menolak, layar menampilkan instruksi konfigurasi), jadi data tidak pernah terbuka publik.
+- Proxy hanya meneruskan query baca (mutation ditolak) walaupun token punya izin tulis. Password salah diperlambat ±0,8 detik per percobaan.
+- Ganti `DASHBOARD_PASSWORD` atau `GITHUB_TOKEN` lalu redeploy = semua sesi otomatis keluar.
+- Semua pengguna melihat data lewat akses akun pemilik token. Data hasil sinkron tersimpan di IndexedDB browser masing-masing; di komputer bersama pakai *Reset data lokal*.
+
+Opsional, login per orang: isi `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`, `SESSION_SECRET` (dari sebuah GitHub OAuth App dengan callback `https://<domain>/api/auth/callback`). Bila diisi, mode "Masuk dengan GitHub" (hanya anggota org) menggantikan password tim.
 
 ## Menjalankan
 
@@ -39,6 +60,7 @@ Akun `gh` perlu scope `read:project` (atau `project`), `read:org`, dan akses bac
 | `src/domain/storyPoint.ts` | Master SP, normalisasi kategori/level, `SP = SP Master + ESTIMASI (Hours)` |
 | `src/domain/kpi.ts` | KPI Engine, berisi fungsi murni (12 KPI, velocity, tren, sprint report, kontribusi) |
 | `server/githubProxy.ts` | Proxy GitHub di dev/preview server: token dari `gh auth token`, hanya query baca |
+| `server/oauth.ts`, `server/vercel.ts`, `api/` | Login hosting (password tim, atau OAuth opsional; cookie terenkripsi) dan Vercel Functions |
 | `src/sync/` | Klien GraphQL (rate limit, retry), Sync Engine, Web Worker + Web Locks, status sesi GitHub |
 | `src/kpi/` | Worker KPI (liveQuery Dexie, hitung ulang otomatis saat data berubah) |
 | `src/ui/` | Halaman: Overview, Sprint Report, Kontribusi, Perlu dilengkapi, Status Sinkronisasi, Pengaturan |

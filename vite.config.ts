@@ -3,6 +3,7 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import { githubProxyPlugin } from './server/githubProxy.ts'
+import { oauthConfigFromEnv } from './server/oauth.ts'
 
 /**
  * CSP hanya untuk build produksi (NFR-05): hanya asal sendiri (GitHub dipanggil lewat proxy /api/github).
@@ -27,12 +28,16 @@ function cspPlugin(): Plugin {
   }
 }
 
-export default defineConfig(({ mode }) => ({
-  // GITHUB_TOKEN (tanpa VITE_) hanya dibaca server; kosong = pakai sesi `gh auth`.
-  plugins: [react(), tailwindcss(), cspPlugin(), githubProxyPlugin({ envToken: loadEnv(mode, process.cwd(), '').GITHUB_TOKEN })],
+export default defineConfig(({ mode }) => {
+  // Variabel tanpa VITE_ hanya dibaca server. Lokal: GITHUB_TOKEN atau sesi `gh auth`;
+  // bila GITHUB_OAUTH_* + SESSION_SECRET diisi, mode "Masuk dengan GitHub" (sama seperti di Vercel).
+  const serverEnv = loadEnv(mode, process.cwd(), '')
+  return {
+  plugins: [react(), tailwindcss(), cspPlugin(), githubProxyPlugin({ envToken: serverEnv.GITHUB_TOKEN, oauth: oauthConfigFromEnv(serverEnv) })],
   worker: { format: 'es' },
   test: {
     environment: 'node',
     include: ['tests/**/*.test.ts'],
   },
-}))
+  }
+})

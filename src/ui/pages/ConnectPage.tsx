@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { GithubSession } from '../../sync/session'
+import { AUTH_ERRORS, passwordLogin, type GithubSession } from '../../sync/session'
 
 const LOGIN_CMD = 'gh auth login --scopes read:project,read:org'
 
@@ -10,17 +10,29 @@ const LOGIN_CMD = 'gh auth login --scopes read:project,read:org'
  */
 export function ConnectPage({ session, onRetry, onSkip }: { session: GithubSession; onRetry: () => void; onSkip: () => void }) {
   const [copied, setCopied] = useState(false)
+  const [authError] = useState(() => {
+    const code = new URLSearchParams(window.location.search).get('auth_error')
+    if (code) window.history.replaceState(null, '', window.location.pathname)
+    return code ? (AUTH_ERRORS[code] ?? 'Login GitHub gagal.') : null
+  })
   const checking = session.state === 'checking'
+  const oauth = session.state === 'disconnected' && session.authMode === 'oauth'
+  const pwMode = session.state === 'disconnected' && session.authMode === 'password'
+  const hosted = oauth || pwMode
+  const [password, setPassword] = useState('')
+  const [pwError, setPwError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    if (session.state !== 'disconnected') return
+    // Mode OAuth tidak perlu cek berkala: pengguna kembali ke halaman ini setelah login.
+    if (session.state !== 'disconnected' || hosted) return
     const t = setInterval(onRetry, 5000)
     window.addEventListener('focus', onRetry)
     return () => {
       clearInterval(t)
       window.removeEventListener('focus', onRetry)
     }
-  }, [session.state, onRetry])
+  }, [session.state, hosted, onRetry])
 
   if (checking) {
     return (
@@ -36,9 +48,51 @@ export function ConnectPage({ session, onRetry, onSkip }: { session: GithubSessi
     <main className="mx-auto max-w-xl p-6">
       <div className="card p-6">
         <h1 className="text-xl font-semibold">Hubungkan GitHub</h1>
+        {authError && <p className="mt-2 rounded-md bg-bad-soft px-3 py-2 text-sm text-bad">{authError}</p>}
         <p className="mt-2 text-sm text-muted">{message}</p>
 
-        {session.state === 'disconnected' && (
+        {oauth && !session.configError && (
+          <a className="btn btn-primary mt-4" href="/api/auth/login">
+            Masuk dengan GitHub
+          </a>
+        )}
+
+        {pwMode && !session.configError && (
+          <form
+            className="mt-4 flex flex-col gap-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (!password || busy) return
+              setBusy(true)
+              setPwError(null)
+              void passwordLogin(password).then((err) => {
+                setBusy(false)
+                if (err) setPwError(err)
+              })
+            }}
+          >
+            <label className="label" htmlFor="team-password">
+              Password tim
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="team-password"
+                type="password"
+                autoComplete="current-password"
+                className="input flex-1"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoFocus
+              />
+              <button type="submit" className="btn btn-primary" disabled={!password || busy}>
+                {busy ? 'Memeriksa…' : 'Masuk'}
+              </button>
+            </div>
+            {pwError && <p className="text-sm text-bad">{pwError}</p>}
+          </form>
+        )}
+
+        {session.state === 'disconnected' && !hosted && (
           <>
             <p className="mt-4 text-sm">Jalankan sekali di terminal komputer yang menjalankan dashboard:</p>
             <div className="mt-2 flex items-center gap-2">
@@ -57,7 +111,7 @@ export function ConnectPage({ session, onRetry, onSkip }: { session: GithubSessi
         )}
 
         <div className="mt-6 flex flex-wrap gap-2">
-          <button className="btn btn-primary" onClick={onRetry}>
+          <button className={hosted ? 'btn' : 'btn btn-primary'} onClick={onRetry}>
             Coba lagi
           </button>
           <button className="btn" onClick={onSkip}>
