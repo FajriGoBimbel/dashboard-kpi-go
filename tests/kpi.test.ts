@@ -288,23 +288,39 @@ describe('Performa (NFR-02)', () => {
 })
 
 describe('Leaderboard & bintang', async () => {
-  const { buildLeaderboard, starAwards } = await import('../src/domain/leaderboard')
+  const { buildLeaderboard, starAwards, starCandidates } = await import('../src/domain/leaderboard')
   const m = (login: string, x: Partial<import('../src/domain/kpi').MemberContribution>) => ({
     memberId: login, login, name: null, avatarUrl: null, isActive: true,
     spDone: 0, itemsDone: 0, tasks: 0, wip: 0, reviews: 0, spIncomplete: 0, doneWithDue: 0, doneOnTime: 0, overdueOpen: 0, overdueOpenIds: [], ...x,
   })
-  it('ranking SP lalu task; bintang dengan alasan; sampel kecil tidak ikut %', () => {
-    const rows = buildLeaderboard([
-      m('a', { spDone: 50, itemsDone: 10, tasks: 12, doneWithDue: 10, doneOnTime: 8 }),
-      m('b', { spDone: 40, itemsDone: 9, tasks: 9, doneWithDue: 9, doneOnTime: 9 }),
-      m('c', { spDone: 5, itemsDone: 2, tasks: 2, doneWithDue: 2, doneOnTime: 2 }),
-      m('d', { reviews: 3 }),
-    ])
+  it('ranking SP lalu task; anggota tanpa task tidak diranking', () => {
+    const rows = buildLeaderboard([m('c', { spDone: 5, itemsDone: 2, tasks: 2 }), m('a', { spDone: 50, itemsDone: 10, tasks: 12 }), m('b', { spDone: 40, itemsDone: 9, tasks: 9 }), m('d', { reviews: 3 })])
     expect(rows.map((r) => [r.login, r.rank])).toEqual([['a', 1], ['b', 2], ['c', 3]])
+  })
+  it('bintang hanya 2 teratas dan minimal 145 SP', () => {
+    const rows = buildLeaderboard([
+      m('a', { spDone: 160.5, itemsDone: 20, tasks: 22 }),
+      m('b', { spDone: 145, itemsDone: 18, tasks: 20 }),
+      m('c', { spDone: 144.5, itemsDone: 30, tasks: 30, doneWithDue: 30, doneOnTime: 30 }),
+    ])
     const stars = starAwards(rows)
     expect(stars.map((s) => s.login)).toEqual(['a', 'b'])
-    expect(stars[0].reasons[0]).toContain('50 SP')
-    expect(stars[1].reasons.join(' ')).toMatch(/9 dari 9 task sudah Production \(100%\).*9 dari 9 task selesai/)
+    expect(stars[0].reasons.join(' ')).toContain('Peringkat 1 poin tertinggi: 160,5 SP dari 20 task Production')
+    expect(stars[0].reasons.join(' ')).toContain('lebih 15,5 SP')
+    expect(stars[1].reasons.join(' ')).toContain('Tepat mencapai batas minimal 145 SP')
+    expect(starCandidates(rows, stars)).toEqual([])
+  })
+  it('peringkat 3 di atas 145 SP tidak mendapat bintang, kecuali seri penuh', () => {
+    const rows = (c: object) => buildLeaderboard([m('a', { spDone: 200, itemsDone: 9, tasks: 9 }), m('b', { spDone: 180, itemsDone: 8, tasks: 8 }), m('c', { spDone: 180, itemsDone: 8, tasks: 8, ...c })])
+    expect(starAwards(rows({ spDone: 170 })).map((s) => s.login)).toEqual(['a', 'b'])
+    expect(starAwards(rows({})).map((s) => s.login)).toEqual(['a', 'b', 'c'])
+  })
+  it('slot kosong menampilkan kandidat terdekat', () => {
+    const rows = buildLeaderboard([m('a', { spDone: 154, itemsDone: 9, tasks: 9 }), m('b', { spDone: 105.5, itemsDone: 8, tasks: 8 }), m('c', { spDone: 70, itemsDone: 8, tasks: 8 })])
+    const stars = starAwards(rows)
+    expect(stars.map((s) => s.login)).toEqual(['a'])
+    expect(starCandidates(rows, stars)).toEqual([{ login: 'b', spDone: 105.5, missing: 39.5 }])
+    expect(starAwards(buildLeaderboard([m('a', { tasks: 3 })]))).toEqual([])
   })
 })
 
@@ -348,6 +364,16 @@ describe('Kartu Kategori Bug', () => {
     TZ,
     NOW,
   )
+  it('titik tren bulan ini sama dengan kartu', () => {
+    expect(r.trend.at(-1)).toMatchObject({
+      bucket: '2026-10',
+      tasks: r.kpis.total_tasks.value,
+      bugs: r.kpis.bug_tasks.value,
+      throughput: r.kpis.throughput.value,
+      spDone: r.kpis.total_sp_done.value,
+    })
+    expect(r.trend.at(-2)).toMatchObject({ bucket: '2026-09', tasks: 1, bugs: 1, throughput: 0 })
+  })
   it('jumlah task bug periode + SP total dan SP Production', () => {
     expect(r.kpis.bug_tasks.value).toBe(3)
     expect(r.kpis.bug_tasks.itemIds.sort()).toEqual(['b1', 'b2', 'b3'])

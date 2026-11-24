@@ -67,6 +67,7 @@ export function SyncButton() {
   const running = busy || progress?.state === 'running' || progress?.state === 'validating' || progress?.state === 'waiting_rate_limit'
   return (
     <button className="btn btn-primary" disabled={running || session.state !== 'connected'} onClick={() => void triggerSync('manual')} aria-live="polite">
+      <Icon name="sync" className="h-4 w-4" />
       {running ? 'Sinkronisasi berjalan…' : 'Sync sekarang'}
     </button>
   )

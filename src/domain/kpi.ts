@@ -491,6 +491,9 @@ export interface TrendPoint {
   label: string
   spDone: number
   throughput: number
+  /** Semua task pada bulan itu (semua status kecuali Rejected). */
+  tasks: number
+  bugs: number
 }
 
 /** Tren bulanan menurut periode task (Month/Years); minimal 6 bulan terakhir agar ada konteks. */
@@ -498,12 +501,14 @@ export function trendSeries(items: WorkItem[], ctx: KpiContext, f: Filters, tz: 
   const toM = f.to.slice(0, 7)
   const fromM = f.from.slice(0, 7) < addMonths(toM, -5) ? f.from.slice(0, 7) : addMonths(toM, -5)
   const buckets = new Map<string, TrendPoint>()
-  for (let m = fromM; m <= toM; m = addMonths(m, 1)) buckets.set(m, { bucket: m, label: m, spDone: 0, throughput: 0 })
+  for (let m = fromM; m <= toM; m = addMonths(m, 1)) buckets.set(m, { bucket: m, label: m, spDone: 0, throughput: 0, tasks: 0, bugs: 0 })
   for (const it of items) {
     const d = ctx.derived.get(it.id)!
-    if (d.category !== 'done') continue
     const p = buckets.get(taskMonth(it, ctx, tz) ?? '')
     if (!p) continue
+    p.tasks++
+    if (it.taskCategory === 'bug') p.bugs++
+    if (d.category !== 'done') continue
     p.throughput++
     if (it.spStatus === 'complete' && it.storyPoints !== null) p.spDone = round2(p.spDone + it.storyPoints)
   }

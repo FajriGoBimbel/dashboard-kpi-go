@@ -1,113 +1,168 @@
 import { useEffect, useRef, useState } from 'react'
 import type { MemberContribution } from '../../domain/kpi'
-import { buildLeaderboard, MIN_SAMPLE, starAwards } from '../../domain/leaderboard'
+import { buildLeaderboard, STAR_MIN_SP, type LeaderRow, starAwards } from '../../domain/leaderboard'
 import { fmtNumber } from '../format'
+import { Avatar } from './Avatar'
 import { OpenTasks } from './OpenTasks'
 
 const pct = (v: number | null) => (v === null ? '-' : `${Math.round(v * 100)}%`)
+const TOP = 10
 
-/** Leaderboard anggota pada periode + catatan siapa yang layak diberi bintang. */
-export function Leaderboard({ members, period }: { members: MemberContribution[]; period: string }) {
+type SortKey = 'rank' | 'itemsDone' | 'completion' | 'onTime' | 'open' | 'overdueOpen'
+const openCount = (r: LeaderRow) => r.tasks - r.itemsDone
+const SORT_VALUE: Record<SortKey, (r: LeaderRow) => number> = {
+  rank: (r) => -r.rank,
+  itemsDone: (r) => r.itemsDone,
+  completion: (r) => r.completion ?? -1,
+  onTime: (r) => r.onTime ?? -1,
+  open: openCount,
+  overdueOpen: (r) => r.overdueOpen,
+}
+
+/** Leaderboard anggota pada periode: bilah SP terhadap batas bintang, bisa diurutkan, klik untuk melihat task. */
+export function Leaderboard({
+  members,
+  period,
+  selected,
+  onSelect,
+}: {
+  members: MemberContribution[]
+  period: string
+  /** Anggota yang task belum Production-nya sedang ditampilkan. */
+  selected: string | null
+  onSelect: (memberId: string | null) => void
+}) {
   const rows = buildLeaderboard(members)
-  const stars = starAwards(rows)
-  const starred = new Set(stars.map((s) => s.memberId))
+  const starred = new Set(starAwards(rows).map((s) => s.memberId))
   const [overdueOf, setOverdueOf] = useState<MemberContribution | null>(null)
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'rank', desc: true })
+  const [all, setAll] = useState(false)
 
   if (!rows.length) return <p className="py-6 text-center text-sm text-muted">Belum ada task anggota pada periode ini.</p>
+
+  const scale = Math.max(rows[0].spDone, STAR_MIN_SP) * 1.04
+  const value = SORT_VALUE[sort.key]
+  const sorted = [...rows].sort((a, b) => (sort.desc ? value(b) - value(a) : value(a) - value(b)) || a.rank - b.rank)
+  const shown = all ? sorted : sorted.slice(0, TOP)
+
+  const th = (key: SortKey, label: string, className = 'text-right') => (
+    <th className={className} aria-sort={sort.key === key ? (sort.desc ? 'descending' : 'ascending') : undefined}>
+      <button
+        className={`whitespace-nowrap hover:text-ink ${sort.key === key ? 'font-semibold text-ink' : ''}`}
+        onClick={() => setSort((s) => ({ key, desc: s.key === key ? !s.desc : true }))}
+        title={`Urutkan menurut ${label}`}
+      >
+        {sort.key === key && <span aria-hidden="true">{sort.desc ? '↓ ' : '↑ '}</span>}
+        {label}
+      </button>
+    </th>
+  )
+
   return (
-    <div className="grid gap-4 lg:grid-cols-3">
-      <div className="overflow-x-auto lg:col-span-2">
-        <table className="table">
+    <>
+      <div className="overflow-x-auto">
+        <table className="table leaderboard">
           <thead>
             <tr>
-              <th className="w-10">#</th>
+              <th className="w-8">#</th>
               <th>Anggota</th>
-              <th className="text-right">SP selesai</th>
-              <th className="text-right">Production / Task</th>
-              <th className="text-right">Penyelesaian</th>
-              <th className="text-right">Tepat waktu</th>
-              <th className="text-right">Lewat target</th>
+              {th('rank', `SP selesai (garis: ${STAR_MIN_SP} SP)`, 'w-[34%]')}
+              {th('itemsDone', 'Production / Task')}
+              {th('completion', 'Penyelesaian')}
+              {th('onTime', 'Tepat waktu')}
+              {th('open', 'Belum Production')}
+              {th('overdueOpen', 'Lewat target')}
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
-              <tr key={r.memberId}>
-                <td className="tabular-nums font-semibold">{r.rank}</td>
-                <td className="whitespace-nowrap">
-                  {r.login}
-                  {starred.has(r.memberId) && (
-                    <span className="ml-1 text-warn" title="Layak diberi bintang" aria-label="bintang">
-                      ★
-                    </span>
-                  )}
-                  {r.name && <div className="text-xs text-muted">{r.name}</div>}
-                </td>
-                <td className="text-right tabular-nums font-semibold">
-                  {fmtNumber(r.spDone)}
-                  {r.spIncomplete > 0 && (
-                    <div className="text-xs font-normal text-warn" title="Task Production tanpa kategori/level/jam lengkap, SP-nya tidak dihitung">
-                      +{r.spIncomplete} tanpa SP
+            {shown.map((r) => {
+              const star = starred.has(r.memberId)
+              const gap = Math.round((r.spDone - STAR_MIN_SP) * 100) / 100
+              const isSelected = selected === r.memberId
+              return (
+                <tr key={r.memberId} className={isSelected ? 'bg-accent-soft' : 'hover:bg-raised/60'}>
+                  <td className="text-lg font-semibold tabular-nums">{r.rank}</td>
+                  <td className="whitespace-nowrap">
+                    <div className="flex items-center gap-2.5">
+                      <Avatar login={r.login} url={r.avatarUrl} />
+                      <div>
+                        <div className="font-medium">
+                          {r.login}
+                          {star && (
+                            <span className="ml-1 text-warn" role="img" aria-label="mendapat bintang" title="Mendapat bintang">
+                              ★
+                            </span>
+                          )}
+                        </div>
+                        {r.name && <div className="text-xs text-muted">{r.name}</div>}
+                      </div>
                     </div>
-                  )}
-                </td>
-                <td className="text-right tabular-nums">
-                  {r.itemsDone} / {r.tasks}
-                </td>
-                <td className="text-right tabular-nums">{pct(r.completion)}</td>
-                <td className="text-right tabular-nums" title={`${r.doneOnTime} dari ${r.doneWithDue} task ber-Target Date`}>
-                  {pct(r.onTime)}
-                </td>
-                <td className="text-right tabular-nums">
-                  {r.overdueOpen ? (
-                    <button
-                      className="font-semibold text-bad underline decoration-dotted underline-offset-2 hover:decoration-solid"
-                      onClick={() => setOverdueOf(r)}
-                      title={`Lihat ${r.overdueOpen} task ${r.login} yang lewat target`}
-                    >
-                      {r.overdueOpen}
-                    </button>
-                  ) : (
-                    <span className="text-muted">0</span>
-                  )}
-                </td>
-              </tr>
-            ))}
+                  </td>
+                  <td>
+                    <div className="flex min-w-60 items-baseline justify-between gap-3 print:min-w-0">
+                      <span className="whitespace-nowrap">
+                        <strong className="text-base tabular-nums">{fmtNumber(r.spDone)}</strong> <span className="text-xs text-muted">SP</span>
+                        {r.spIncomplete > 0 && (
+                          <span className="ml-2 text-xs text-warn" title="Task Production tanpa kategori/level/jam lengkap, SP-nya tidak dihitung">
+                            +{r.spIncomplete} tanpa SP
+                          </span>
+                        )}
+                      </span>
+                      <span className="text-xs whitespace-nowrap text-muted">{star ? 'dapat bintang' : gap < 0 ? `kurang ${fmtNumber(-gap)} SP` : 'di luar 2 teratas'}</span>
+                    </div>
+                    <div className="relative mt-1.5 h-2 rounded-sm bg-raised" aria-hidden="true">
+                      <div className={`h-full rounded-sm ${gap >= 0 ? 'bg-meter' : 'bg-field'}`} style={{ width: `${(r.spDone / scale) * 100}%` }} />
+                      <div className="absolute -inset-y-1 w-0.5 bg-ink" style={{ left: `${(STAR_MIN_SP / scale) * 100}%` }} />
+                    </div>
+                  </td>
+                  <td className="text-right whitespace-nowrap tabular-nums">
+                    <strong>{r.itemsDone}</strong> / {r.tasks}
+                  </td>
+                  <td className="text-right tabular-nums">{pct(r.completion)}</td>
+                  <td className="text-right tabular-nums" title={`${r.doneOnTime} dari ${r.doneWithDue} task ber-Target Date`}>
+                    {pct(r.onTime)}
+                  </td>
+                  <td className="text-right tabular-nums">
+                    {openCount(r) ? (
+                      <button
+                        className="num-link"
+                        aria-pressed={isSelected}
+                        onClick={() => onSelect(isSelected ? null : r.memberId)}
+                        title={isSelected ? 'Tampilkan lagi task semua anggota' : `Lihat ${openCount(r)} task ${r.login} yang belum Production`}
+                      >
+                        {openCount(r)}
+                      </button>
+                    ) : (
+                      <span className="text-muted">0</span>
+                    )}
+                  </td>
+                  <td className="text-right tabular-nums">
+                    {r.overdueOpen ? (
+                      <button className="num-link text-bad" onClick={() => setOverdueOf(r)} title={`Lihat ${r.overdueOpen} task ${r.login} yang lewat target`}>
+                        {r.overdueOpen}
+                      </button>
+                    ) : (
+                      <span className="text-muted">0</span>
+                    )}
+                  </td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
-        <p className="mt-2 text-xs text-muted">
-          Ranking berdasarkan SP selesai (task Production pada periode), lalu jumlah task Production, lalu % penyelesaian. Satu task dengan beberapa assignee dihitung
-          penuh untuk tiap assignee.
-        </p>
       </div>
-
-      <OverdueDialog member={overdueOf} period={period} onClose={() => setOverdueOf(null)} />
-
-      <aside className="rounded-md border border-line bg-canvas p-3" aria-label="Catatan bintang">
-        <h3 className="text-sm font-semibold">★ Layak diberi bintang — {period}</h3>
-        {stars.length ? (
-          <ul className="mt-2 space-y-3">
-            {stars.map((s) => (
-              <li key={s.memberId}>
-                <p className="font-medium">
-                  <span className="text-warn">★</span> {s.login}
-                </p>
-                <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-muted">
-                  {s.reasons.map((reason) => (
-                    <li key={reason}>{reason}</li>
-                  ))}
-                </ul>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="mt-2 text-sm text-muted">Belum ada task Production pada periode ini.</p>
-        )}
-        <p className="mt-3 text-xs text-muted">
-          Kategori % penyelesaian dan tepat waktu hanya untuk anggota dengan minimal {MIN_SAMPLE} task, agar adil. Ini catatan pendukung, bukan penilaian
-          akhir; tetap cek konteks (task besar, bantuan ke anggota lain, cuti).
+      <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 text-xs text-muted">
+        <p className="max-w-[80ch]">
+          Peringkat menurut SP selesai, lalu jumlah task Production. Satu task dengan beberapa assignee dihitung penuh untuk tiap assignee.
         </p>
-      </aside>
-    </div>
+        {rows.length > TOP && (
+          <button className="text-sm text-accent-ink hover:underline" onClick={() => setAll(!all)}>
+            {all ? `Tampilkan ${TOP} saja` : `Tampilkan semua (${rows.length})`}
+          </button>
+        )}
+      </div>
+      <OverdueDialog member={overdueOf} period={period} onClose={() => setOverdueOf(null)} />
+    </>
   )
 }
 

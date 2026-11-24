@@ -1,7 +1,8 @@
 import type { MemberContribution } from './kpi'
 
-/** Minimal sampel agar persentase (penyelesaian / tepat waktu) layak dibandingkan. */
-export const MIN_SAMPLE = 5
+/** Bintang: 2 peringkat teratas poin tertinggi, dengan minimal 145 SP selesai pada periode. */
+export const STAR_SLOTS = 2
+export const STAR_MIN_SP = 145
 
 export interface LeaderRow extends MemberContribution {
   rank: number
@@ -14,11 +15,13 @@ export interface LeaderRow extends MemberContribution {
 export interface StarAward {
   memberId: string
   login: string
+  rank: number
+  spDone: number
   reasons: string[]
 }
 
 const pct = (v: number) => `${Math.round(v * 100)}%`
-const fmt = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1))
+const fmt = (v: number) => String(Math.round(v * 100) / 100).replace('.', ',')
 
 /**
  * Ranking: SP selesai (beban × kompleksitas) → jumlah task Production → % penyelesaian → login.
@@ -41,34 +44,27 @@ export function buildLeaderboard(members: MemberContribution[]): LeaderRow[] {
   return rows
 }
 
-/** Pemenang kategori (bisa lebih dari satu bila seri). */
-function winners<T extends LeaderRow>(rows: T[], value: (r: T) => number | null): T[] {
-  const vals = rows.map(value).filter((v): v is number => v !== null && v > 0)
-  if (!vals.length) return []
-  const best = Math.max(...vals)
-  return rows.filter((r) => value(r) === best)
+/**
+ * Siapa yang mendapat bintang pada periode ini, beserta alasannya. Peringkat seri penuh
+ * (SP dan jumlah task Production sama) sama-sama mendapat bintang.
+ */
+export function starAwards(rows: LeaderRow[]): StarAward[] {
+  const totalSp = rows.reduce((s, r) => s + r.spDone, 0)
+  return rows
+    .filter((r) => r.rank <= STAR_SLOTS && r.spDone >= STAR_MIN_SP)
+    .map((r) => {
+      const reasons = [
+        `Peringkat ${r.rank} poin tertinggi: ${fmt(r.spDone)} SP dari ${r.itemsDone} task Production (${pct(r.spDone / totalSp)} dari total SP anggota).`,
+        r.spDone > STAR_MIN_SP ? `Melewati batas minimal ${STAR_MIN_SP} SP, lebih ${fmt(r.spDone - STAR_MIN_SP)} SP.` : `Tepat mencapai batas minimal ${STAR_MIN_SP} SP.`,
+      ]
+      return { memberId: r.memberId, login: r.login, rank: r.rank, spDone: r.spDone, reasons }
+    })
 }
 
-/** Siapa yang layak diberi bintang pada periode ini, beserta alasannya. */
-export function starAwards(rows: LeaderRow[]): StarAward[] {
-  const awards = new Map<string, StarAward>()
-  const give = (r: LeaderRow, reason: string) => {
-    const a = awards.get(r.memberId) ?? { memberId: r.memberId, login: r.login, reasons: [] }
-    a.reasons.push(reason)
-    awards.set(r.memberId, a)
-  }
-  const teamSp = rows.reduce((s, r) => s + r.spDone, 0)
-
-  for (const r of winners(rows, (x) => x.spDone)) {
-    give(r, `Kontribusi SP tertinggi: ${fmt(r.spDone)} SP selesai (${pct(r.spDone / teamSp)} dari total SP tim) dari ${r.itemsDone} task Production.`)
-  }
-  for (const r of winners(rows.filter((x) => x.tasks >= MIN_SAMPLE), (x) => x.completion)) {
-    give(r, `Penyelesaian tertinggi: ${r.itemsDone} dari ${r.tasks} task sudah Production (${pct(r.completion!)}).`)
-  }
-  for (const r of winners(rows.filter((x) => x.doneWithDue >= MIN_SAMPLE), (x) => x.onTime)) {
-    give(r, `Paling tepat waktu: ${r.doneOnTime} dari ${r.doneWithDue} task selesai sebelum/pada Target Date (${pct(r.onTime!)}).`)
-  }
-  // Urut sesuai ranking.
-  const order = new Map(rows.map((r, i) => [r.memberId, i]))
-  return [...awards.values()].sort((a, b) => order.get(a.memberId)! - order.get(b.memberId)!)
+/** Anggota terdekat yang belum mencapai batas SP, untuk slot bintang yang masih kosong. */
+export function starCandidates(rows: LeaderRow[], stars: StarAward[]): { login: string; spDone: number; missing: number }[] {
+  return rows
+    .filter((r) => r.spDone > 0 && r.spDone < STAR_MIN_SP)
+    .slice(0, Math.max(0, STAR_SLOTS - stars.length))
+    .map((r) => ({ login: r.login, spDone: r.spDone, missing: Math.round((STAR_MIN_SP - r.spDone) * 100) / 100 }))
 }

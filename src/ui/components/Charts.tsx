@@ -1,5 +1,7 @@
-import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { useState } from 'react'
+import { Bar, BarChart, type BarShapeProps, CartesianGrid, LabelList, Legend, Line, LineChart, Rectangle, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { SprintReport, TrendPoint, VelocityPoint } from '../../domain/kpi'
+import { monthLabel } from '../../domain/period'
 import { fmtDate, fmtNumber } from '../format'
 
 // Warna per mode ada di index.css; divalidasi (kontras & buta warna) untuk latar panel gelap dan terang.
@@ -13,7 +15,7 @@ function AltTable({ head, rows }: { head: string[]; rows: (string | number)[][] 
   return (
     <details className="mt-2 text-sm">
       <summary className="cursor-pointer text-xs text-muted">Tampilkan sebagai tabel</summary>
-      <div className="mt-2 max-h-64 overflow-auto">
+      <div className="mt-2 max-h-64 overflow-auto print:max-h-none print:overflow-visible">
         <table className="table">
           <thead>
             <tr>
@@ -64,24 +66,64 @@ export function VelocityChart({ data }: { data: VelocityPoint[] }) {
   )
 }
 
-export function TrendChart({ data }: { data: TrendPoint[] }) {
+export type TrendMetric = 'spDone' | 'throughput' | 'tasks' | 'bugs'
+const TREND_METRICS: { key: TrendMetric; label: string; unit: string }[] = [
+  { key: 'spDone', label: 'SP selesai', unit: ' SP' },
+  { key: 'throughput', label: 'Production', unit: ' task' },
+  { key: 'tasks', label: 'Total task', unit: ' task' },
+  { key: 'bugs', label: 'Bug', unit: ' task' },
+]
+const shortMonth = (ym: string) => `${monthLabel(ym).slice(0, 3)} ${ym.slice(2, 4)}`
+
+/** Tren bulanan satu ukuran (dipilih lewat tombol). Klik bulan untuk memindah periode. */
+export function TrendChart({ data, from, to, onMonth }: { data: TrendPoint[]; from: string; to: string; onMonth: (ym: string) => void }) {
+  const [metric, setMetric] = useState<TrendMetric>('spDone')
+  const m = TREND_METRICS.find((x) => x.key === metric)!
+  const inPeriod = (ym: string) => ym >= from && ym <= to
   return (
     <>
-      <div className="h-64" role="img" aria-label="Grafik tren SP selesai dan throughput per periode">
+      <div className="no-print segmented mb-2" role="group" aria-label="Ukuran tren">
+        {TREND_METRICS.map((x) => (
+          <button key={x.key} aria-pressed={metric === x.key} onClick={() => setMetric(x.key)}>
+            {x.label}
+          </button>
+        ))}
+      </div>
+      <div className="h-64 [&_.recharts-surface]:cursor-pointer" role="img" aria-label={`Grafik ${m.label} per bulan`}>
         <ResponsiveContainer>
-          <LineChart data={data} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-            <CartesianGrid stroke={C.grid} vertical={false} />
-            <XAxis dataKey="label" tick={TICK} />
-            <YAxis yAxisId="sp" tick={TICK} />
-            <YAxis yAxisId="n" orientation="right" tick={TICK} allowDecimals={false} />
-            <Tooltip {...TIP} />
-            <Legend formatter={legendText} wrapperStyle={{ fontSize: 12 }} />
-            <Line yAxisId="sp" type="monotone" dataKey="spDone" name="SP selesai" stroke={C.accent} strokeWidth={2} dot={false} />
-            <Line yAxisId="n" type="monotone" dataKey="throughput" name="Throughput (item)" stroke={C.good} strokeWidth={2} dot={false} />
-          </LineChart>
+          <BarChart
+            data={data}
+            margin={{ top: 22, right: 4, left: 4, bottom: 0 }}
+            onClick={(s) => {
+              if (s?.activeLabel) onMonth(String(s.activeLabel))
+            }}
+          >
+            <XAxis dataKey="bucket" tick={TICK} tickFormatter={shortMonth} tickLine={false} axisLine={{ stroke: C.grid }} interval="preserveStartEnd" />
+            <YAxis hide />
+            <Tooltip
+              {...TIP}
+              cursor={{ fill: 'var(--color-chart-hover)', stroke: 'none' }}
+              labelStyle={{ color: 'var(--color-ink)', fontWeight: 600 }}
+              labelFormatter={(l) => monthLabel(String(l))}
+              formatter={(v) => [`${fmtNumber(Number(v))}${m.unit}`, m.label]}
+            />
+            <Bar
+              dataKey={metric}
+              name={m.label}
+              maxBarSize={56}
+              animationDuration={250}
+              shape={(p: BarShapeProps) => <Rectangle {...p} radius={[4, 4, 0, 0]} fill={inPeriod((p.payload as TrendPoint).bucket) ? C.accent : C.soft} />}
+            >
+              <LabelList dataKey={metric} position="top" fill="var(--color-ink)" fontSize={12} formatter={(v) => fmtNumber(Number(v))} />
+            </Bar>
+          </BarChart>
         </ResponsiveContainer>
       </div>
-      <AltTable head={['Periode', 'SP selesai', 'Throughput']} rows={data.map((d) => [d.bucket, fmtNumber(d.spDone), d.throughput])} />
+      <p className="no-print mt-1 text-xs text-muted">Klik bulan pada grafik untuk memindah periode.</p>
+      <AltTable
+        head={['Bulan', 'SP selesai', 'Production', 'Total task', 'Bug']}
+        rows={data.map((d) => [monthLabel(d.bucket), fmtNumber(d.spDone), d.throughput, d.tasks, d.bugs])}
+      />
     </>
   )
 }

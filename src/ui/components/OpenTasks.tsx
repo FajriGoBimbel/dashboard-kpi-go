@@ -1,110 +1,185 @@
 import { useState } from 'react'
 import { appTimezone } from '../../config/env'
+import type { WorkItem } from '../../db/types'
 import { diffDaysStr, localDate } from '../../domain/time'
 import { fmtDate } from '../format'
 import { useItems, useMembers } from '../hooks'
+import { Icon } from './Icon'
 
-/** Daftar task pada periode yang belum Production (belum Done), urut target date terdekat. */
-export function OpenTasks({ ids }: { ids: string[] }) {
-  const items = useItems(ids)
+function useLogins() {
   const members = useMembers()
-  const login = new Map(members.map((m) => [m.id, m.login]))
-  const [today] = useState(() => localDate(new Date(), appTimezone))
-  const sorted = [...items].sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || (a.number ?? 0) - (b.number ?? 0))
+  return new Map(members.map((m) => [m.id, m.login]))
+}
 
-  if (!ids.length) return <p className="py-6 text-center text-sm text-muted">Semua task pada periode ini sudah Production.</p>
+const byDue = (a: WorkItem, b: WorkItem) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || (a.number ?? 0) - (b.number ?? 0)
+
+function TaskCell({ it }: { it: WorkItem }) {
   return (
-    <div className="max-h-80 overflow-auto">
-      <table className="table">
-        <thead className="sticky top-0 bg-panel">
-          <tr>
-            <th>Task</th>
-            <th>Assignee</th>
-            <th>Status</th>
-            <th>Target</th>
-            <th className="text-right">Lewat</th>
-          </tr>
-        </thead>
-        <tbody>
-          {sorted.map((it) => {
-            const late = it.dueDate ? diffDaysStr(it.dueDate, today) : null
-            const overdue = late !== null && late > 0
-            return (
-              <tr key={it.id}>
-                <td className="max-w-xs">
-                  {it.url ? (
-                    <a href={it.url} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">
-                      {it.title}
-                    </a>
-                  ) : (
-                    it.title
-                  )}
-                  <div className="text-xs text-muted">{it.number ? `#${it.number}` : '(draft)'}</div>
-                </td>
-                <td className="text-xs">{it.assigneeIds.map((a) => login.get(a) ?? a).join(', ') || '-'}</td>
-                <td className="whitespace-nowrap text-xs">{it.currentStatus ?? '-'}</td>
-                <td className={`whitespace-nowrap text-xs ${overdue ? 'font-semibold text-bad' : ''}`}>
-                  {fmtDate(it.dueDate)}
-                </td>
-                <td className={`whitespace-nowrap text-right text-xs tabular-nums ${overdue ? 'font-semibold text-bad' : 'text-muted'}`}>
-                  {late === null ? '-' : overdue ? `${late} hari` : late === 0 ? 'hari ini' : `sisa ${-late} hari`}
-                </td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
-    </div>
+    <td className="min-w-56">
+      {it.url ? (
+        <a href={it.url} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">
+          {it.title}
+        </a>
+      ) : (
+        it.title
+      )}
+      <div className="text-xs text-muted">{it.number ? `#${it.number}` : '(draft)'}</div>
+    </td>
   )
 }
 
-/** Task Rejected pada periode: dianggap selesai pada tanggal status berubah ke Rejected, tidak dihitung di KPI. */
-export function RejectedTasks({ rejected }: { rejected: { id: string; rejectedAt: string }[] }) {
-  const items = useItems(rejected.map((x) => x.id))
-  const members = useMembers()
-  const login = new Map(members.map((m) => [m.id, m.login]))
-  const byId = new Map(items.map((it) => [it.id, it]))
-  if (!rejected.length) return null
+/** Tabel task, urut Target Date terdekat. `rejectedAt` diisi untuk daftar Rejected. */
+function TaskTable({ items, today, rejectedAt }: { items: WorkItem[]; today: string; rejectedAt?: Map<string, string> }) {
+  const login = useLogins()
   return (
-    <details className="mt-3 rounded-md border border-line">
-      <summary className="cursor-pointer px-3 py-2 text-sm font-medium">
-        Task Rejected ({rejected.length}) <span className="font-normal text-muted">· dianggap selesai, tidak dihitung di KPI</span>
-      </summary>
-      <div className="max-h-60 overflow-auto">
-        <table className="table">
-          <thead className="sticky top-0 bg-panel">
-            <tr>
-              <th>Task</th>
-              <th>Assignee</th>
-              <th>Status</th>
-              <th>Selesai (Rejected)</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rejected.map(({ id, rejectedAt }) => {
-              const it = byId.get(id)
-              if (!it) return null
-              return (
-                <tr key={id}>
-                  <td className="max-w-xs">
-                    {it.url ? (
-                      <a href={it.url} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">
-                        {it.title}
-                      </a>
-                    ) : (
-                      it.title
-                    )}
-                    <div className="text-xs text-muted">{it.number ? `#${it.number}` : '(draft)'}</div>
+    <table className="table">
+      <thead className="sticky top-0 z-10 bg-panel">
+        <tr>
+          <th>Task</th>
+          <th>Assignee</th>
+          <th>Status</th>
+          <th>{rejectedAt ? 'Selesai (Rejected)' : 'Target'}</th>
+          {!rejectedAt && <th className="text-right">Lewat</th>}
+        </tr>
+      </thead>
+      <tbody>
+        {items.map((it) => {
+          const late = it.dueDate ? diffDaysStr(it.dueDate, today) : null
+          const overdue = late !== null && late > 0
+          return (
+            <tr key={it.id} className="hover:bg-raised/60">
+              <TaskCell it={it} />
+              <td className="text-xs">{it.assigneeIds.map((a) => login.get(a) ?? a).join(', ') || '-'}</td>
+              <td className="text-xs whitespace-nowrap">{it.currentStatus ?? '-'}</td>
+              {rejectedAt ? (
+                <td className="text-xs whitespace-nowrap">{fmtDate(rejectedAt.get(it.id))}</td>
+              ) : (
+                <>
+                  <td className={`text-xs whitespace-nowrap ${overdue ? 'font-semibold text-bad' : ''}`}>{fmtDate(it.dueDate)}</td>
+                  <td className={`text-right text-xs whitespace-nowrap tabular-nums ${overdue ? 'font-semibold text-bad' : 'text-muted'}`}>
+                    {late === null ? '-' : overdue ? `${late} hari` : late === 0 ? 'hari ini' : `sisa ${-late} hari`}
                   </td>
-                  <td className="text-xs">{it.assigneeIds.map((a) => login.get(a) ?? a).join(', ') || '-'}</td>
-                  <td className="whitespace-nowrap text-xs">{it.currentStatus ?? '-'}</td>
-                  <td className="whitespace-nowrap text-xs">{fmtDate(rejectedAt)}</td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
+                </>
+              )}
+            </tr>
+          )
+        })}
+      </tbody>
+    </table>
+  )
+}
+
+/** Daftar task yang belum Production (belum Done), urut Target Date terdekat. */
+export function OpenTasks({ ids }: { ids: string[] }) {
+  const items = useItems(ids)
+  const [today] = useState(() => localDate(new Date(), appTimezone))
+  return <TaskTable items={[...items].sort(byDue)} today={today} />
+}
+
+type View = 'all' | 'overdue' | 'week' | 'nodate' | 'rejected'
+
+/**
+ * Task belum Production + task Rejected, dengan tampilan cepat, pencarian, dan filter anggota.
+ * Rejected dianggap selesai pada tanggal status berubah, tidak dihitung di KPI.
+ */
+export function TaskBoard({
+  openIds,
+  rejected,
+  memberId,
+  onMember,
+}: {
+  openIds: string[]
+  rejected: { id: string; rejectedAt: string }[]
+  memberId: string | null
+  onMember: (id: string | null) => void
+}) {
+  const open = useItems(openIds)
+  const rejectedItems = useItems(rejected.map((x) => x.id))
+  const login = useLogins()
+  const [view, setView] = useState<View>('all')
+  const [q, setQ] = useState('')
+  const [today] = useState(() => localDate(new Date(), appTimezone))
+
+  const needle = q.trim().toLowerCase()
+  const match = (it: WorkItem) =>
+    (!memberId || it.assigneeIds.includes(memberId)) &&
+    (!needle || `${it.title} #${it.number ?? ''} ${it.currentStatus ?? ''} ${it.assigneeIds.map((a) => login.get(a) ?? '').join(' ')}`.toLowerCase().includes(needle))
+  const lateDays = (it: WorkItem) => (it.dueDate ? diffDaysStr(it.dueDate, today) : null)
+  const IN_VIEW: Record<Exclude<View, 'rejected'>, (it: WorkItem) => boolean> = {
+    all: () => true,
+    overdue: (it) => (lateDays(it) ?? 0) > 0,
+    week: (it) => {
+      const d = lateDays(it)
+      return d !== null && d <= 0 && d >= -7
+    },
+    nodate: (it) => !it.dueDate,
+  }
+  const openMatch = open.filter(match).sort(byDue)
+  const rejectedMatch = rejectedItems.filter(match)
+  const views: { key: View; label: string; n: number }[] = [
+    { key: 'all', label: 'Semua', n: openMatch.length },
+    { key: 'overdue', label: 'Lewat target', n: openMatch.filter(IN_VIEW.overdue).length },
+    { key: 'week', label: '7 hari ke depan', n: openMatch.filter(IN_VIEW.week).length },
+    { key: 'nodate', label: 'Tanpa target', n: openMatch.filter(IN_VIEW.nodate).length },
+    { key: 'rejected', label: 'Rejected', n: rejectedMatch.length },
+  ]
+  const items = view === 'rejected' ? rejectedMatch : openMatch.filter(IN_VIEW[view])
+  const people = [...new Set([...open, ...rejectedItems].flatMap((it) => it.assigneeIds))].sort((a, b) => (login.get(a) ?? a).localeCompare(login.get(b) ?? b))
+  // Anggota terpilih tetap ada di daftar walau tidak punya task pada periode lain.
+  if (memberId && !people.includes(memberId)) people.push(memberId)
+
+  return (
+    <>
+      <div className="no-print mb-3 flex flex-wrap items-center gap-2">
+        <div className="segmented flex-wrap" role="group" aria-label="Tampilan task">
+          {views.map((v) => (
+            <button key={v.key} aria-pressed={view === v.key} onClick={() => setView(v.key)}>
+              {v.label} <span className="tabular-nums">{v.n}</span>
+            </button>
+          ))}
+        </div>
+        <div className="ml-auto flex flex-wrap gap-2 max-sm:w-full">
+          <select className="input max-sm:flex-1" aria-label="Anggota" value={memberId ?? ''} onChange={(e) => onMember(e.target.value || null)}>
+            <option value="">Semua anggota</option>
+            {people.map((id) => (
+              <option key={id} value={id}>
+                {login.get(id) ?? id}
+              </option>
+            ))}
+          </select>
+          <label className="relative max-sm:w-full">
+            <Icon name="search" className="pointer-events-none absolute top-2 left-2.5 h-4 w-4 text-muted" />
+            <input type="search" className="input w-full pl-8 sm:w-56" placeholder="Cari judul, nomor, status" aria-label="Cari task" value={q} onChange={(e) => setQ(e.target.value)} />
+          </label>
+        </div>
       </div>
-    </details>
+      {view === 'rejected' && <p className="mb-2 text-xs text-muted">Dianggap selesai pada tanggal status berubah ke Rejected, tidak dihitung di KPI.</p>}
+      {items.length ? (
+        <div className="max-h-[30rem] overflow-auto print:max-h-none print:overflow-visible">
+          <TaskTable items={items} today={today} rejectedAt={view === 'rejected' ? new Map(rejected.map((r) => [r.id, r.rejectedAt])) : undefined} />
+        </div>
+      ) : (
+        <div className="py-8 text-center text-sm text-muted">
+          {needle || memberId ? (
+            <>
+              Tidak ada task yang cocok.{' '}
+              <button
+                className="text-accent-ink hover:underline"
+                onClick={() => {
+                  setQ('')
+                  onMember(null)
+                }}
+              >
+                Hapus pencarian dan anggota
+              </button>
+            </>
+          ) : view === 'all' ? (
+            'Semua task pada periode ini sudah Production.'
+          ) : (
+            'Tidak ada task pada tampilan ini.'
+          )}
+        </div>
+      )}
+    </>
   )
 }

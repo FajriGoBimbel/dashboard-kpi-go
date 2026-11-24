@@ -51,6 +51,10 @@ bun run typecheck && bun run lint
 
 Akun `gh` perlu scope `read:project` (atau `project`), `read:org`, dan akses baca ke repo terkait (`repo`).
 
+## Bintang leaderboard
+
+Bintang diberikan kepada 2 peringkat teratas poin tertinggi dengan minimal 145 SP selesai pada periode. Angkanya ada di `src/domain/leaderboard.ts` (`STAR_SLOTS`, `STAR_MIN_SP`).
+
 ## Mode tampilan
 
 Gelap (default) atau terang, dipilih di bagian bawah sidebar dan diingat per browser. Cetak/PDF selalu terang.

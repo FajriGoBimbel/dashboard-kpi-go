@@ -170,6 +170,28 @@ dialog {
   .segmented button[aria-pressed='true'] {
     @apply bg-ink font-semibold text-canvas;
   }
+  /* Deretan KPI: satu panel, garis pemisah antar kartu di susunan kolom berapa pun. */
+  .kpi-strip {
+    @apply grid overflow-hidden;
+    grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  }
+  .kpi-card {
+    @apply flex flex-col gap-1 p-4 text-left hover:bg-raised;
+    box-shadow: 0 0 0 1px var(--color-line);
+  }
+  .kpi-card:focus-visible {
+    outline-offset: -2px;
+  }
+  .leaderboard td {
+    @apply align-middle;
+  }
+  /* Angka yang bisa diklik di dalam tabel. */
+  .num-link {
+    @apply inline-flex min-w-8 items-center justify-center rounded-md border border-line px-2 py-0.5 font-semibold hover:border-accent-ink;
+  }
+  .num-link[aria-pressed='true'] {
+    @apply border-accent-ink bg-accent text-on-accent;
+  }
   .stats {
     @apply flex flex-wrap gap-x-8 gap-y-3 px-4 py-3;
   }
@@ -245,6 +267,24 @@ dialog {
   }
   .overflow-x-auto {
     overflow: visible !important;
+  }
+  .star-card {
+    border: 1.5px solid #000000;
+    background: white;
+    color: black;
+    break-inside: avoid;
+  }
+  .leaderboard th,
+  .leaderboard td {
+    padding: 4px;
+    font-size: 10px;
+  }
+  .leaderboard th,
+  .leaderboard th button {
+    white-space: normal;
+  }
+  .leaderboard tr {
+    break-inside: avoid;
   }
   .dsm-report {
     page: dsm-landscape;
