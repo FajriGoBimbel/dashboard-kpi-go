@@ -28,7 +28,7 @@ export function DrillDown({ kpi, onClose }: { kpi: KpiValue | null; onClose: () 
     <dialog
       ref={ref}
       onClose={onClose}
-      className="m-auto max-h-[85vh] w-[min(1100px,95vw)] rounded-lg border border-line p-0 backdrop:bg-black/40"
+      className="m-auto max-h-[85vh] w-[min(1100px,95vw)] rounded-lg border border-line p-0 backdrop:bg-black/70"
       aria-labelledby="drill-title"
     >
       {kpi && meta && (

@@ -2,7 +2,11 @@ import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContai
 import type { SprintReport, TrendPoint, VelocityPoint } from '../../domain/kpi'
 import { fmtDate, fmtNumber } from '../format'
 
-const C = { accent: '#2f5bd3', soft: '#a9bcef', good: '#1e7a4f', muted: '#8a909c', grid: '#e3e5ea' }
+// Divalidasi untuk latar #141414 (kontras & buta warna); bukan hijau stabilo murni karena terlalu terang untuk garis data.
+const C = { accent: '#6a9c00', soft: '#4d4d4d', good: '#3987e5', muted: 'var(--color-muted)', grid: 'var(--color-line)' }
+const TICK = { fontSize: 11, fill: C.muted }
+const TIP = { contentStyle: { background: 'var(--color-raised)', border: '1px solid var(--color-field)', borderRadius: 6 }, itemStyle: { color: 'var(--color-ink)' }, cursor: { fill: '#ffffff14', stroke: '#6b6b6b' } }
+const legendText = (v: string) => <span style={{ color: 'var(--color-ink)' }}>{v}</span>
 
 /** Grafik selalu disertai tabel alternatif (NFR-12). */
 function AltTable({ head, rows }: { head: string[]; rows: (string | number)[][] }) {
@@ -43,10 +47,10 @@ export function VelocityChart({ data }: { data: VelocityPoint[] }) {
         <ResponsiveContainer>
           <BarChart data={data} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
             <CartesianGrid stroke={C.grid} vertical={false} />
-            <XAxis dataKey="title" tick={{ fontSize: 11 }} interval={0} angle={data.length > 6 ? -20 : 0} textAnchor={data.length > 6 ? 'end' : 'middle'} height={data.length > 6 ? 50 : 30} />
-            <YAxis tick={{ fontSize: 11 }} />
-            <Tooltip formatter={(v) => `${fmtNumber(Number(v))} SP`} />
-            <Legend wrapperStyle={{ fontSize: 12 }} />
+            <XAxis dataKey="title" tick={TICK} interval={0} angle={data.length > 6 ? -20 : 0} textAnchor={data.length > 6 ? 'end' : 'middle'} height={data.length > 6 ? 50 : 30} />
+            <YAxis tick={TICK} />
+            <Tooltip {...TIP} formatter={(v) => `${fmtNumber(Number(v))} SP`} />
+            <Legend formatter={legendText} wrapperStyle={{ fontSize: 12 }} />
             <Bar dataKey="plannedSp" name="Direncanakan" fill={C.soft} radius={[3, 3, 0, 0]} />
             <Bar dataKey="doneSp" name="Selesai (Velocity)" fill={C.accent} radius={[3, 3, 0, 0]} />
           </BarChart>
@@ -67,11 +71,11 @@ export function TrendChart({ data }: { data: TrendPoint[] }) {
         <ResponsiveContainer>
           <LineChart data={data} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
             <CartesianGrid stroke={C.grid} vertical={false} />
-            <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-            <YAxis yAxisId="sp" tick={{ fontSize: 11 }} />
-            <YAxis yAxisId="n" orientation="right" tick={{ fontSize: 11 }} allowDecimals={false} />
-            <Tooltip />
-            <Legend wrapperStyle={{ fontSize: 12 }} />
+            <XAxis dataKey="label" tick={TICK} />
+            <YAxis yAxisId="sp" tick={TICK} />
+            <YAxis yAxisId="n" orientation="right" tick={TICK} allowDecimals={false} />
+            <Tooltip {...TIP} />
+            <Legend formatter={legendText} wrapperStyle={{ fontSize: 12 }} />
             <Line yAxisId="sp" type="monotone" dataKey="spDone" name="SP selesai" stroke={C.accent} strokeWidth={2} dot={false} />
             <Line yAxisId="n" type="monotone" dataKey="throughput" name="Throughput (item)" stroke={C.good} strokeWidth={2} dot={false} />
           </LineChart>
@@ -89,10 +93,10 @@ export function BurnChart({ report }: { report: SprintReport }) {
         <ResponsiveContainer>
           <LineChart data={report.burn} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
             <CartesianGrid stroke={C.grid} vertical={false} />
-            <XAxis dataKey="date" tick={{ fontSize: 11 }} tickFormatter={(d: string) => d.slice(5)} />
-            <YAxis tick={{ fontSize: 11 }} />
-            <Tooltip labelFormatter={(d) => fmtDate(String(d))} formatter={(v) => `${fmtNumber(Number(v))} SP`} />
-            <Legend wrapperStyle={{ fontSize: 12 }} />
+            <XAxis dataKey="date" tick={TICK} tickFormatter={(d: string) => d.slice(5)} />
+            <YAxis tick={TICK} />
+            <Tooltip {...TIP} labelFormatter={(d) => fmtDate(String(d))} formatter={(v) => `${fmtNumber(Number(v))} SP`} />
+            <Legend formatter={legendText} wrapperStyle={{ fontSize: 12 }} />
             <Line type="linear" dataKey="ideal" name="Ideal" stroke={C.muted} strokeDasharray="4 4" dot={false} />
             <Line type="stepAfter" dataKey="remaining" name="Sisa SP" stroke={C.accent} strokeWidth={2} dot={false} connectNulls={false} />
             <Line type="stepAfter" dataKey="done" name="SP selesai (burnup)" stroke={C.good} strokeWidth={2} dot={false} connectNulls={false} />

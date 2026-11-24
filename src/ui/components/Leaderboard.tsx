@@ -124,7 +124,7 @@ function OverdueDialog({ member, period, onClose }: { member: MemberContribution
     <dialog
       ref={ref}
       onClose={onClose}
-      className="m-auto max-h-[85vh] w-[min(900px,95vw)] rounded-lg border border-line p-0 backdrop:bg-black/40"
+      className="m-auto max-h-[85vh] w-[min(900px,95vw)] rounded-lg border border-line p-0 backdrop:bg-black/70"
       aria-labelledby="overdue-title"
     >
       {member && (

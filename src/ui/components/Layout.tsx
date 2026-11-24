@@ -9,6 +9,8 @@ const NAV = [
   { to: '/', label: 'Overview' },
   // { to: '/sprint', label: 'Sprint Report' },
   { to: '/kontribusi', label: 'Kontribusi Anggota' },
+  { to: '/dsm', label: 'DSM' },
+  { to: '/dsm/laporan', label: 'Laporan DSM' },
   { to: '/perlu-dilengkapi', label: 'Perlu dilengkapi' },
   { to: '/sync', label: 'Status Sinkronisasi' },
   { to: '/pengaturan', label: 'Pengaturan' },
@@ -112,7 +114,7 @@ export function Layout() {
   const search = loc.search
   return (
     <div className="min-h-screen md:flex">
-      <nav className="border-b border-line bg-panel md:sticky md:top-0 md:h-screen md:w-56 md:shrink-0 md:border-r md:border-b-0" aria-label="Navigasi utama">
+      <nav className="border-b border-line bg-canvas md:sticky md:top-0 md:h-screen md:w-56 md:shrink-0 md:border-r md:border-b-0" aria-label="Navigasi utama">
         <div className="px-4 py-4">
           <div className="text-sm font-semibold">Team KPI Dashboard</div>
           <div className="text-xs text-muted">GitHub Projects</div>
@@ -122,9 +124,9 @@ export function Layout() {
             <li key={n.to}>
               <NavLink
                 to={{ pathname: n.to, search }}
-                end={n.to === '/'}
+                end={n.to === '/' || n.to === '/dsm'}
                 className={({ isActive }) =>
-                  `block rounded-md px-3 py-2 text-sm whitespace-nowrap ${isActive ? 'bg-accent-soft font-medium text-accent' : 'text-ink hover:bg-canvas'}`
+                  `block rounded-md px-3 py-2 text-sm whitespace-nowrap ${isActive ? 'bg-accent font-semibold text-on-accent' : 'text-ink hover:bg-raised'}`
                 }
               >
                 {n.label}
@@ -147,8 +149,10 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   return (
     <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-xl font-semibold">{title}</h1>
-        {subtitle && <p className="text-sm text-muted">{subtitle}</p>}
+        <h1 className="text-2xl font-bold tracking-tight">
+          <span className="marker">{title}</span>
+        </h1>
+        {subtitle && <p className="mt-1.5 text-sm text-muted">{subtitle}</p>}
       </div>
       <div className="no-print flex flex-wrap gap-2">{actions}</div>
     </header>

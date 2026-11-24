@@ -51,7 +51,7 @@ export function SprintPage() {
               ['Carry-over', `${fmtNumber(sprint.carryOverSp)} SP`, `${sprint.carryOverIds.length} item`],
             ].map(([l, v, s]) => (
               <div key={l} className="card p-4">
-                <div className="text-xs font-semibold text-muted uppercase">{l}</div>
+                <div className="text-xs font-semibold text-muted">{l}</div>
                 <div className="mt-1 text-lg font-semibold">{v}</div>
                 <div className="text-xs text-muted">{s}</div>
               </div>

@@ -9,11 +9,13 @@ import { LEVELS, LEVEL_LABEL, MASTER_SEED, buildMasterSeed, round2 } from '../..
 import { downloadFile } from '../../lib/csv'
 import { exportSettings, importSettings, parseSettingsFile, type SettingsFile } from '../../lib/settingsIO'
 import { triggerRecompute } from '../../sync/syncClient'
+import { DsmSettingsTab } from '../components/DsmSettings'
 import { PageHeader } from '../components/Layout'
 import { useMembers, useProjects, useTeams } from '../hooks'
 
 const TABS = [
   { key: 'tim', label: 'Tim' },
+  { key: 'dsm', label: 'DSM' },
   { key: 'status', label: 'Pemetaan status' },
   { key: 'master', label: 'Master Story Point' },
   { key: 'target', label: 'Target KPI' },
@@ -42,6 +44,7 @@ export function SettingsPage() {
         ))}
       </div>
       {tab === 'tim' && <TeamsTab />}
+      {tab === 'dsm' && <DsmSettingsTab />}
       {tab === 'status' && <StatusTab />}
       {tab === 'master' && <MasterTab />}
       {tab === 'target' && <TargetsTab />}

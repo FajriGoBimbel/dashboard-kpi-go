@@ -51,6 +51,14 @@ bun run typecheck && bun run lint
 
 Akun `gh` perlu scope `read:project` (atau `project`), `read:org`, dan akses baca ke repo terkait (`repo`).
 
+## Daily Standup Meeting (DSM)
+
+- **DSM**: satu akun mencatat task tiap PIC per tanggal (rencana, hasil, SP dikerjakan, kendala, kehadiran), lalu **Tutup hari**. SP task beberapa hari diisi per hari; totalnya tidak bisa melebihi SP task.
+- **Laporan DSM**: rekap bulanan per hari dan per PIC, matriks, kendala, CSV, dan cetak/PDF. Memakai tanggal DSM (bukan Month/Years). Task Rejected ikut laporan, tidak ikut KPI.
+- **Pengaturan → DSM**: maksimal SP per hari (umum dan per PIC), peringatan atau blokir, hari kerja, cadangan.
+- **Link Project** di atas halaman DSM: project tersinkron tampil otomatis, tautan lain bisa ditambah/dihapus (hanya http/https, ikut cadangan). Menambah task juga bisa dengan menempel link issue atau link panel Project.
+- Data tersimpan di IndexedDB `team-kpi-dsm` pada **satu browser dan satu alamat** (localhost dan Vercel tidak berbagi data). Tidak ikut terhapus oleh "Reset data lokal". Cadangkan JSON secara rutin.
+
 ## Struktur
 
 | Path | Isi |
@@ -62,6 +70,7 @@ Akun `gh` perlu scope `read:project` (atau `project`), `read:org`, dan akses bac
 | `server/githubProxy.ts` | Proxy GitHub di dev/preview server: token dari `gh auth token`, hanya query baca |
 | `server/oauth.ts`, `server/vercel.ts`, `api/` | Login hosting (password tim, atau OAuth opsional; cookie terenkripsi) dan Vercel Functions |
 | `src/sync/` | Klien GraphQL (rate limit, retry), Sync Engine, Web Worker + Web Locks, status sesi GitHub |
+| `src/dsm/`, `src/domain/dsm.ts` | DSM: database lokal terpisah, repository, cadangan, aturan SP harian dan laporan |
 | `src/kpi/` | Worker KPI (liveQuery Dexie, hitung ulang otomatis saat data berubah) |
 | `src/ui/` | Halaman: Overview, Sprint Report, Kontribusi, Perlu dilengkapi, Status Sinkronisasi, Pengaturan |
 | `tests/` | Unit test: rumus SP (Task A/B/C), KPI, sync engine (GitHub di-mock + fake-indexeddb), proxy GitHub, ENV, impor/ekspor |

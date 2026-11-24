@@ -61,7 +61,7 @@ export function SyncStatusPage() {
             <button
               className="btn btn-danger"
               onClick={() => {
-                if (confirm('Hapus SELURUH data lokal (item, tim, mapping, target, master SP) di browser ini? Ekspor pengaturan dulu bila perlu.')) void resetLocalData()
+                if (confirm('Hapus SELURUH data lokal (item, tim, mapping, target, master SP) di browser ini? Catatan DSM tidak ikut terhapus. Ekspor pengaturan dulu bila perlu.')) void resetLocalData()
               }}
             >
               Reset data lokal
@@ -84,12 +84,12 @@ export function SyncStatusPage() {
 
       <section className="grid gap-3 md:grid-cols-4">
         <div className="card p-4">
-          <div className="text-xs font-semibold text-muted uppercase">Koneksi GitHub</div>
+          <div className="text-xs font-semibold text-muted">Koneksi GitHub</div>
           <div className={`mt-1 text-lg font-semibold ${connection === 'Gagal' ? 'text-bad' : ''}`}>{connection}</div>
           <div className="text-xs text-muted">Org: {config?.org}</div>
         </div>
         <div className="card p-4">
-          <div className="text-xs font-semibold text-muted uppercase">Status</div>
+          <div className="text-xs font-semibold text-muted">Status</div>
           <div className={`mt-1 text-lg font-semibold ${status === 'error' ? 'text-bad' : ''}`}>
             {
               { idle: 'Siap', validating: 'Validasi…', running: 'Berjalan', waiting_rate_limit: 'Menunggu rate limit', error: 'Error' }[status]
@@ -107,7 +107,7 @@ export function SyncStatusPage() {
           {progress?.message && <div className="mt-1 text-xs break-words text-bad">{progress.message}</div>}
         </div>
         <div className="card p-4">
-          <div className="text-xs font-semibold text-muted uppercase">Sync sukses terakhir</div>
+          <div className="text-xs font-semibold text-muted">Sync sukses terakhir</div>
           <div className="mt-1 text-lg font-semibold">{fmtRelative(lastOk)}</div>
           <div className="text-xs text-muted">
             {fmtDateTime(lastOk)} · polling tiap {config?.pollIntervalMinutes} menit
@@ -115,7 +115,7 @@ export function SyncStatusPage() {
           </div>
         </div>
         <div className="card p-4">
-          <div className="text-xs font-semibold text-muted uppercase">Rate limit GraphQL</div>
+          <div className="text-xs font-semibold text-muted">Rate limit GraphQL</div>
           <div className="mt-1 text-lg font-semibold tabular-nums">{rate ? `${rate.remaining} / ${rate.limit}` : '-'}</div>
           <div className="text-xs text-muted">{rate && `reset ${fmtDateTime(rate.resetAt)}`}</div>
         </div>

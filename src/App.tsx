@@ -6,6 +6,8 @@ import { startSyncLoop } from './sync/syncClient'
 import { Layout } from './ui/components/Layout'
 import { ConnectPage } from './ui/pages/ConnectPage'
 import { DataQualityPage } from './ui/pages/DataQualityPage'
+import { DsmPage } from './ui/pages/DsmPage'
+import { DsmReportPage } from './ui/pages/DsmReportPage'
 import { EnvErrorPage } from './ui/pages/EnvErrorPage'
 import { MembersPage } from './ui/pages/MembersPage'
 import { OverviewPage } from './ui/pages/OverviewPage'
@@ -37,6 +39,8 @@ export default function App() {
         <Route index element={<OverviewPage />} />
         <Route path="sprint" element={<SprintPage />} />
         <Route path="kontribusi" element={<MembersPage />} />
+        <Route path="dsm" element={<DsmPage />} />
+        <Route path="dsm/laporan" element={<DsmReportPage />} />
         <Route path="perlu-dilengkapi" element={<DataQualityPage />} />
         <Route path="sync" element={<SyncStatusPage />} />
         <Route path="pengaturan" element={<SettingsPage />} />

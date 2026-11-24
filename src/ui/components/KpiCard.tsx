@@ -18,10 +18,10 @@ export function KpiCard({ kpi, onOpen }: { kpi: KpiValue; onOpen: (k: KpiValue) 
     <button
       type="button"
       onClick={() => onOpen(kpi)}
-      className="card flex flex-col gap-1 p-4 text-left transition hover:border-accent hover:shadow-sm"
+      className="card flex flex-col gap-1 p-4 text-left transition hover:border-accent "
       title={`${meta.description}. Klik untuk melihat item penyusun.`}
     >
-      <span className="text-xs font-semibold tracking-wide text-muted uppercase">{meta.label}</span>
+      <span className="text-sm text-muted">{meta.label}</span>
       <span className="text-2xl font-semibold tabular-nums">{fmtKpi(kpi.value, kpi.unit)}</span>
       {d && <span className={`text-xs ${d.tone}`}>{d.text}</span>}
       {kpi.stats && kpi.stats.n > 0 && (

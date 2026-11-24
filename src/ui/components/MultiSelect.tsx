@@ -82,7 +82,7 @@ export function MultiSelect({
           <ul id={listId} role="listbox" aria-multiselectable="true" className="max-h-64 overflow-y-auto">
             {shown.map((o) => (
               <li key={o.id}>
-                <label className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-sm hover:bg-canvas">
+                <label className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-sm hover:bg-raised">
                   <input type="checkbox" checked={selected.has(o.id)} onChange={() => toggle(o.id)} />
                   <span className="truncate">{o.label}</span>
                   {o.hint && <span className="text-xs text-muted">{o.hint}</span>}
