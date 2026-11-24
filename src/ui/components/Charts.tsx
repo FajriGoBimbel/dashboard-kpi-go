@@ -2,10 +2,10 @@ import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContai
 import type { SprintReport, TrendPoint, VelocityPoint } from '../../domain/kpi'
 import { fmtDate, fmtNumber } from '../format'
 
-// Divalidasi untuk latar #141414 (kontras & buta warna); bukan hijau stabilo murni karena terlalu terang untuk garis data.
-const C = { accent: '#6a9c00', soft: '#4d4d4d', good: '#3987e5', muted: 'var(--color-muted)', grid: 'var(--color-line)' }
+// Warna per mode ada di index.css; divalidasi (kontras & buta warna) untuk latar panel gelap dan terang.
+const C = { accent: 'var(--color-chart-1)', soft: 'var(--color-chart-soft)', good: 'var(--color-chart-2)', muted: 'var(--color-muted)', grid: 'var(--color-line)' }
 const TICK = { fontSize: 11, fill: C.muted }
-const TIP = { contentStyle: { background: 'var(--color-raised)', border: '1px solid var(--color-field)', borderRadius: 6 }, itemStyle: { color: 'var(--color-ink)' }, cursor: { fill: '#ffffff14', stroke: '#6b6b6b' } }
+const TIP = { contentStyle: { background: 'var(--color-raised)', border: '1px solid var(--color-field)', borderRadius: 6 }, itemStyle: { color: 'var(--color-ink)' }, cursor: { fill: 'var(--color-chart-hover)', stroke: 'var(--color-field)' } }
 const legendText = (v: string) => <span style={{ color: 'var(--color-ink)' }}>{v}</span>
 
 /** Grafik selalu disertai tabel alternatif (NFR-12). */

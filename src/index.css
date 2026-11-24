@@ -1,10 +1,12 @@
 @import 'tailwindcss';
 
 /*
- * Tema hitam + hijau stabilo. Hijau dipakai seperti coretan stabilo: judul halaman, menu aktif,
- * tombol utama, dan capaian. Teks di atas hijau selalu hitam.
+ * Tema hitam + hijau stabilo (default), dengan mode terang lewat `data-theme="light"` (src/ui/theme.ts).
+ * Hijau dipakai seperti coretan stabilo: judul halaman, menu aktif, dan tombol utama; teks di atasnya
+ * selalu hitam. `accent` = isi stabilo, `accent-ink` = teks/garis hijau, `meter` = isi bilah capaian.
+ * Stabilo tidak terbaca sebagai teks atau bilah di atas putih, jadi dua yang terakhir lebih gelap di mode terang.
  */
-@theme {
+@theme static {
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --color-ink: #f4f4f4;
   --color-muted: #a6a6a6;
@@ -15,18 +17,50 @@
   --color-canvas: #000000;
   --color-accent: #aeff00;
   --color-on-accent: #000000;
+  --color-accent-ink: #aeff00;
   --color-accent-soft: #1d2a00;
+  --color-meter: #aeff00;
+  --color-meter-over: #ffb938;
   --color-good: #4ade80;
   --color-good-soft: #0d2a18;
   --color-bad: #ff7a6e;
   --color-bad-soft: #33110e;
   --color-warn: #ffb938;
   --color-warn-soft: #332200;
+  --color-chart-1: #6a9c00;
+  --color-chart-2: #3987e5;
+  --color-chart-soft: #4d4d4d;
+  --color-chart-hover: #ffffff14;
 }
 
 :root {
   color-scheme: dark;
-  accent-color: var(--color-accent);
+  accent-color: var(--color-accent-ink);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --color-ink: #0a0a0a;
+  --color-muted: #595959;
+  --color-line: #d6d6d6;
+  --color-field: #808080;
+  --color-panel: #ffffff;
+  --color-raised: #ebebeb;
+  --color-canvas: #f4f4f4;
+  --color-accent-ink: #3f6600;
+  --color-accent-soft: #ecffc2;
+  --color-meter: #5c8a00;
+  --color-meter-over: #c77700;
+  --color-good: #1a6b45;
+  --color-good-soft: #e0f4e9;
+  --color-bad: #b42318;
+  --color-bad-soft: #fdecea;
+  --color-warn: #7a4f00;
+  --color-warn-soft: #fff2cc;
+  --color-chart-1: #5c8a00;
+  --color-chart-2: #2a78d6;
+  --color-chart-soft: #8f8f8f;
+  --color-chart-hover: #0000000f;
 }
 
 html,
@@ -51,7 +85,7 @@ dialog {
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-accent-ink);
   outline-offset: 2px;
 }
 
@@ -63,7 +97,7 @@ dialog {
     @apply inline-flex items-center gap-1.5 rounded-md border border-line bg-raised px-3 py-1.5 text-sm font-medium text-ink hover:border-field disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-primary {
-    @apply border-accent bg-accent font-semibold text-on-accent hover:border-accent hover:bg-accent/85;
+    @apply border-accent-ink bg-accent font-semibold text-on-accent hover:border-accent-ink hover:bg-accent/85;
   }
   .btn-danger {
     @apply border-bad text-bad hover:bg-bad-soft;
@@ -96,7 +130,7 @@ dialog {
     clip-path: polygon(0.4% 10%, 100% 0, 99.2% 92%, 0 100%);
   }
   .chip {
-    @apply inline-flex items-center gap-1 rounded-full border border-line bg-panel px-3 py-0.5 text-sm hover:border-accent;
+    @apply inline-flex items-center gap-1 rounded-full border border-line bg-panel px-3 py-0.5 text-sm hover:border-accent-ink;
   }
   .icon-btn {
     @apply inline-flex h-7 w-7 items-center justify-center rounded text-base leading-none text-muted hover:bg-raised hover:text-ink;
@@ -144,23 +178,29 @@ dialog {
   }
 }
 
-/* Di luar @layer agar menang atas utility text-accent. */
+/* Isian putih di mode terang; abu-abu terbaca seperti nonaktif. */
+:root[data-theme='light'] .input {
+  background: var(--color-panel);
+}
+
+/* Di luar @layer agar menang atas utility text-accent-ink. */
 /* Tautan di dalam tabel/daftar task: tetap terbaca sebagai teks, hijau hanya pada garis bawah. */
 .task-link,
-.table td a.text-accent {
+.table td a.text-accent-ink {
   color: var(--color-ink);
   text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--color-accent) 55%, transparent);
+  text-decoration-color: color-mix(in srgb, var(--color-accent-ink) 55%, transparent);
   text-underline-offset: 3px;
 }
 .task-link:hover,
-.table td a.text-accent:hover {
-  text-decoration-color: var(--color-accent);
+.table td a.text-accent-ink:hover {
+  text-decoration-color: var(--color-accent-ink);
 }
 
 /* Cetak selalu terang agar hemat tinta dan terbaca. */
 @media print {
-  :root {
+  :root,
+  :root[data-theme] {
     color-scheme: light;
     --color-ink: #000000;
     --color-muted: #4a4a4a;
@@ -169,6 +209,9 @@ dialog {
     --color-raised: #ffffff;
     --color-canvas: #ffffff;
     --color-accent: #000000;
+    --color-accent-ink: #000000;
+    --color-meter: #000000;
+    --color-meter-over: #8a5a00;
     --color-on-accent: #ffffff;
     --color-accent-soft: #eeeeee;
     --color-good: #1e7a4f;
@@ -177,6 +220,9 @@ dialog {
     --color-bad-soft: #fdecea;
     --color-warn: #8a5a00;
     --color-warn-soft: #fff4d6;
+    --color-chart-1: #5c8a00;
+    --color-chart-2: #2a78d6;
+    --color-chart-soft: #8f8f8f;
   }
   .marker {
     padding: 0;

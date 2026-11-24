@@ -51,12 +51,16 @@ bun run typecheck && bun run lint
 
 Akun `gh` perlu scope `read:project` (atau `project`), `read:org`, dan akses baca ke repo terkait (`repo`).
 
+## Mode tampilan
+
+Gelap (default) atau terang, dipilih di bagian bawah sidebar dan diingat per browser. Cetak/PDF selalu terang.
+
 ## Daily Standup Meeting (DSM)
 
-- **DSM**: satu akun mencatat task tiap PIC per tanggal (rencana, hasil, SP dikerjakan, kendala, kehadiran), lalu **Tutup hari**. SP task beberapa hari diisi per hari; totalnya tidak bisa melebihi SP task.
-- **Laporan DSM**: rekap bulanan per hari dan per PIC, matriks, kendala, CSV, dan cetak/PDF. Memakai tanggal DSM (bukan Month/Years). Task Rejected ikut laporan, tidak ikut KPI.
+- **DSM → Standup harian**: satu akun mencatat task tiap PIC per tanggal (rencana, hasil, SP dikerjakan, kendala, kehadiran), lalu **Tutup hari**. SP task beberapa hari diisi per hari; totalnya tidak bisa melebihi SP task.
+- **DSM → Laporan bulanan**: rekap bulanan per hari dan per PIC, matriks, kendala, CSV, dan cetak/PDF. Memakai tanggal DSM (bukan Month/Years). Task Rejected ikut laporan, tidak ikut KPI.
 - **Pengaturan → DSM**: maksimal SP per hari (umum dan per PIC), peringatan atau blokir, hari kerja, cadangan.
-- **Link Project** di atas halaman DSM: project tersinkron tampil otomatis, tautan lain bisa ditambah/dihapus (hanya http/https, ikut cadangan). Menambah task juga bisa dengan menempel link issue atau link panel Project.
+- **Link Project** di atas halaman Standup harian: project tersinkron tampil otomatis, tautan lain bisa ditambah/dihapus (hanya http/https, ikut cadangan). Menambah task juga bisa dengan menempel link issue atau link panel Project.
 - Data tersimpan di IndexedDB `team-kpi-dsm` pada **satu browser dan satu alamat** (localhost dan Vercel tidak berbagi data). Tidak ikut terhapus oleh "Reset data lokal". Cadangkan JSON secara rutin.
 
 ## Struktur

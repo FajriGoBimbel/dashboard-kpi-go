@@ -33,7 +33,7 @@ export function OpenTasks({ ids }: { ids: string[] }) {
               <tr key={it.id}>
                 <td className="max-w-xs">
                   {it.url ? (
-                    <a href={it.url} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">
+                    <a href={it.url} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">
                       {it.title}
                     </a>
                   ) : (
@@ -88,7 +88,7 @@ export function RejectedTasks({ rejected }: { rejected: { id: string; rejectedAt
                 <tr key={id}>
                   <td className="max-w-xs">
                     {it.url ? (
-                      <a href={it.url} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">
+                      <a href={it.url} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">
                         {it.title}
                       </a>
                     ) : (

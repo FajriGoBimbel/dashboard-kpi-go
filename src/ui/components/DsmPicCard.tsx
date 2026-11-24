@@ -80,7 +80,7 @@ export function DsmPicCard({ date, member, entries, attendance, items, catOf, se
           <span>{taskRef(it.number, it.url)}</span>
           <span>{it.currentStatus ?? 'tanpa status'}</span>
           <span className={it.spStatus === 'complete' ? '' : 'text-warn'}>{it.spStatus === 'complete' ? `${fmtNumber(it.storyPoints)} SP` : 'tanpa SP'}</span>
-          {source !== 'manual' && source !== 'in_review' && <span className="text-accent">{SOURCE_LABEL[source]}</span>}
+          {source !== 'manual' && source !== 'in_review' && <span className="text-accent-ink">{SOURCE_LABEL[source]}</span>}
         </div>
       </div>
     </li>
@@ -203,7 +203,7 @@ export function DsmPicCard({ date, member, entries, attendance, items, catOf, se
 
       {!closed && !adding && (
         <div className="no-print flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-4 py-2">
-          <button className="text-sm font-medium text-accent hover:underline" onClick={() => setAdding(true)}>
+          <button className="text-sm font-medium text-accent-ink hover:underline" onClick={() => setAdding(true)}>
             + Tambah task
           </button>
           {main.length > 0 && <span className="text-xs text-muted">{main.length} usulan</span>}
@@ -283,7 +283,7 @@ function SpMeter({ done, plan, cap }: { done: number; plan: number; cap: number 
         </div>
       </div>
       <div className="relative h-3 w-32 overflow-hidden rounded-sm bg-raised" role="img" aria-label={`Dikerjakan ${fmtNumber(done)} SP, rencana ${fmtNumber(plan)} SP, batas ${fmtNumber(cap)} SP`}>
-        <div className={`absolute inset-y-0 left-0 ${over ? 'bg-warn' : 'bg-accent'}`} style={{ width: pct(done) }} />
+        <div className={`absolute inset-y-0 left-0 ${over ? 'bg-meter-over' : 'bg-meter'}`} style={{ width: pct(done) }} />
         {plan > 0 && plan < cap && <div className="absolute inset-y-0 w-0.5 bg-ink" style={{ left: pct(plan) }} />}
       </div>
     </div>

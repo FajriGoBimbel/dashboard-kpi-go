@@ -72,7 +72,7 @@ export function MultiSelect({
         <div className="absolute z-20 mt-1 w-64 max-w-[calc(100vw-2rem)] rounded-md border border-line bg-panel p-2 shadow-lg">
           <input className="input mb-2 w-full" placeholder={`Cari ${unit}…`} value={q} onChange={(e) => setQ(e.target.value)} autoFocus aria-label={`Cari ${unit}`} />
           <div className="mb-2 flex justify-between text-xs">
-            <button type="button" className="text-accent underline" onClick={() => onChange([...new Set([...value, ...shown.map((o) => o.id)])])}>
+            <button type="button" className="text-accent-ink underline" onClick={() => onChange([...new Set([...value, ...shown.map((o) => o.id)])])}>
               Pilih {needle ? 'hasil' : 'semua'}
             </button>
             <button type="button" className="text-muted underline" disabled={!value.length} onClick={() => onChange([])}>

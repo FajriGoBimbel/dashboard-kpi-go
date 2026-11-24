@@ -59,7 +59,7 @@ export function ItemTable({ items, showMissing, empty = 'Tidak ada item.' }: Pro
             <tr key={it.id}>
               <td className="max-w-md">
                 {it.url ? (
-                  <a href={it.url} target="_blank" rel="noopener noreferrer" className="font-medium text-accent hover:underline">
+                  <a href={it.url} target="_blank" rel="noopener noreferrer" className="font-medium text-accent-ink hover:underline">
                     {it.title}
                   </a>
                 ) : (

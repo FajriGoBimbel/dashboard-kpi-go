@@ -53,7 +53,7 @@ export function DsmLinks() {
           </span>
         ))}
         {!open && (
-          <button className="text-accent hover:underline" onClick={() => setOpen(true)}>
+          <button className="text-accent-ink hover:underline" onClick={() => setOpen(true)}>
             + Tambah link
           </button>
         )}

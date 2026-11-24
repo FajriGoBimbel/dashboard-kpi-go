@@ -152,7 +152,7 @@ export function DsmPage() {
       )}
       {!roster.length && (
         <p className="card p-6 text-center text-sm text-muted">
-          {team ? `Tim "${team.name}" belum punya anggota.` : 'Belum ada anggota.'} Atur di <Link className="text-accent underline" to="/pengaturan?tab=tim">Pengaturan → Tim</Link>.
+          {team ? `Tim "${team.name}" belum punya anggota.` : 'Belum ada anggota.'} Atur di <Link className="text-accent-ink underline" to="/pengaturan?tab=tim">Pengaturan → Tim</Link>.
         </p>
       )}
       <div className="space-y-3">

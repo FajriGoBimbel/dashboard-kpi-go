@@ -94,7 +94,7 @@ export function DsmReportPage() {
         actions={
           <>
             <Link className="btn" to={{ pathname: '/dsm', search: team ? `?team=${team.id}` : '' }}>
-              DSM harian
+              Standup harian
             </Link>
             <button className="btn" disabled={!report.entries.length} onClick={exportDetail}>
               CSV rincian
@@ -323,7 +323,7 @@ function DayTable({ r }: { r: MonthReport }) {
           {r.days.map((d) => (
             <tr key={d.date} className="tabular-nums">
               <td>
-                <Link className="text-accent hover:underline" to={`/dsm?tgl=${d.date}`}>
+                <Link className="text-accent-ink hover:underline" to={`/dsm?tgl=${d.date}`}>
                   {fmtDay(d.date)}
                 </Link>
                 {!d.closed && <span className="badge ml-2 bg-warn-soft text-warn">belum ditutup</span>}
@@ -419,7 +419,7 @@ function DetailDay({ title, over, list, rejectedIds }: { title: string; over: bo
         <tr key={e.id}>
           <td>
             {e.snapshot?.url ? (
-              <a href={e.snapshot.url} target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">
+              <a href={e.snapshot.url} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">
                 {titleOf(e)}
               </a>
             ) : (

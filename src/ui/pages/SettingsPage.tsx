@@ -36,7 +36,7 @@ export function SettingsPage() {
             key={t.key}
             role="tab"
             aria-selected={tab === t.key}
-            className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === t.key ? 'border-accent font-medium text-accent' : 'border-transparent text-muted hover:text-ink'}`}
+            className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === t.key ? 'border-accent-ink font-medium text-accent-ink' : 'border-transparent text-muted hover:text-ink'}`}
             onClick={() => setSp({ tab: t.key }, { replace: true })}
           >
             {t.label}
@@ -103,7 +103,7 @@ function TeamsTab() {
                     <div>{t.name}</div>
                     <div className="mt-1 flex justify-center gap-2 font-normal normal-case">
                       <button
-                        className="text-accent hover:underline"
+                        className="text-accent-ink hover:underline"
                         onClick={() => {
                           const n = prompt('Nama tim baru', t.name)?.trim()
                           if (n && !teams.some((x) => x.id !== t.id && x.name.toLowerCase() === n.toLowerCase())) void db.teams.update(t.id, { name: n })
@@ -211,7 +211,7 @@ function StatusTab() {
                           </option>
                         ))}
                       </select>
-                      {m.isSuggested && m.category !== 'unmapped' && <span className="badge ml-2 bg-accent-soft text-accent">saran</span>}
+                      {m.isSuggested && m.category !== 'unmapped' && <span className="badge ml-2 bg-accent-soft text-accent-ink">saran</span>}
                     </td>
                   </tr>
                 ))}

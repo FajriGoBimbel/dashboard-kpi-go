@@ -28,7 +28,7 @@ export function EmptyState() {
           {p?.state === 'running' && (
             <div className="mx-auto mt-4 max-w-md">
               <div className="h-2 overflow-hidden rounded bg-line" role="progressbar" aria-valuenow={pct ?? undefined} aria-valuemin={0} aria-valuemax={100}>
-                <div className="h-full bg-accent transition-all" style={{ width: `${pct ?? 5}%` }} />
+                <div className="h-full bg-meter transition-all" style={{ width: `${pct ?? 5}%` }} />
               </div>
               <p className="mt-2 text-xs text-muted">
                 {p.projectTitle} · {p.itemsProcessed} dari {p.totalItems || '?'} item
