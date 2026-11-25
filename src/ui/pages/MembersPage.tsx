@@ -45,7 +45,7 @@ export function MembersPage() {
                   <th className="text-right">Task</th>
                   <th className="text-right">SP selesai</th>
                   <th className="text-right">Task selesai</th>
-                  <th className="text-right">WIP saat ini</th>
+                  {/* <th className="text-right">WIP saat ini</th> */}
                   <th className="text-right">Review PR</th>
                 </tr>
               </thead>
@@ -66,7 +66,7 @@ export function MembersPage() {
                       {r.spIncomplete > 0 && <span className="ml-1 text-xs text-warn">(+{r.spIncomplete} item belum lengkap)</span>}
                     </td>
                     <td className="text-right tabular-nums">{r.itemsDone}</td>
-                    <td className="text-right tabular-nums">{r.wip}</td>
+                    {/* <td className="text-right tabular-nums">{r.wip}</td> */}
                     <td className="text-right tabular-nums">{r.reviews}</td>
                   </tr>
                 ))}
