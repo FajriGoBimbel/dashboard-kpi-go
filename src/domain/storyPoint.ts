@@ -87,13 +87,14 @@ export function normalizeLevel(raw: string | null | undefined): Level | null {
 export interface SpInput {
   rawCategory: string | null
   rawLevel: string | null
-  estimateHours: number | null | undefined
+  /** Bonus SP dari field project (kosong = 0). */
+  bonus: number | null | undefined
 }
 
 export interface SpResult {
   taskCategory: string | null
   level: Level | null
-  estimateHours: number | null
+  bonus: number | null
   spMasterId: string | null
   spBase: number | null
   storyPoints: number | null
@@ -104,13 +105,13 @@ export interface SpResult {
 
 export const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100
 
-/** SP Task = SP Master (Kategori, Level) + ESTIMASI (Hours)  — PRD 3.3 / FR-12. */
+/** SP Task = SP Master (Kategori, Level) + Bonus. Estimasi jam tidak lagi dipakai. */
 export function computeStoryPoints(input: SpInput, master: Map<string, StoryPointMaster>): SpResult {
   const taskCategory = normalizeCategory(input.rawCategory)
   const level = normalizeLevel(input.rawLevel)
-  const h = input.estimateHours
-  const hoursValid = typeof h === 'number' && Number.isFinite(h) && h >= 0
-  const estimateHours = hoursValid ? h : null
+  const b = input.bonus
+  const bonusValid = b === null || b === undefined || Number.isFinite(b)
+  const bonus = typeof b === 'number' && bonusValid ? b : null
 
   const missing: string[] = []
   const unknown: string[] = []
@@ -118,24 +119,23 @@ export function computeStoryPoints(input: SpInput, master: Map<string, StoryPoin
   else if (!taskCategory) unknown.push('kategori')
   if (!input.rawLevel) missing.push('level')
   else if (!level) unknown.push('level')
-  if (h === null || h === undefined) missing.push('estimasi jam')
-  else if (!hoursValid) missing.push('estimasi jam (tidak valid)')
+  if (!bonusValid) missing.push('bonus (tidak valid)')
 
   const row = taskCategory && level ? master.get(`${taskCategory}:${level}`) : undefined
   if (taskCategory && level && !row) unknown.push('master SP')
 
-  const base = { taskCategory, level, estimateHours }
+  const base = { taskCategory, level, bonus }
   if (unknown.length) {
     return { ...base, spMasterId: null, spBase: null, storyPoints: null, spStatus: 'unmapped', spMissing: [...unknown.map((u) => `${u} tidak dikenal`), ...missing] }
   }
-  if (missing.length || !row || estimateHours === null) {
+  if (missing.length || !row) {
     return { ...base, spMasterId: null, spBase: null, storyPoints: null, spStatus: 'incomplete', spMissing: missing }
   }
   return {
     ...base,
     spMasterId: row.id,
     spBase: row.points,
-    storyPoints: round2(row.points + estimateHours),
+    storyPoints: round2(row.points + (bonus ?? 0)),
     spStatus: 'complete',
     spMissing: [],
   }

@@ -258,7 +258,7 @@ function MasterTab() {
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted">
-        Rumus: <code className="rounded bg-canvas px-1">SP Task = SP Master (Kategori, Level) + ESTIMASI (Hours)</code>. Contoh: Bug Simple (1) + 1 jam = 2 SP.
+        Rumus: <code className="rounded bg-canvas px-1">SP Task = SP Master (Kategori, Level) + Bonus</code>. Bonus kosong = 0. Contoh: Bug Simple (1) + bonus 1 = 2 SP.
       </p>
       <div className="card overflow-x-auto">
         <table className="table">

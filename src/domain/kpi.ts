@@ -134,16 +134,36 @@ export interface ItemDerived {
   rejectedAt: string | null
   startedAt: string | null
   startedEstimated: boolean
+  /** Jam pengerjaan (durasi status In Progress). */
+  workHours: number
 }
 
-export function buildContext(data: KpiData) {
-  const mapping = new Map(data.mappings.map((m) => [m.id, m.category]))
-  const catOf = (projectId: string, status: string | null): StatusCategory => {
+export function makeCatOf(mappings: StatusMapping[]) {
+  const mapping = new Map(mappings.map((m) => [m.id, m.category]))
+  return (projectId: string, status: string | null): StatusCategory => {
     if (status === null) return 'unmapped'
     const c = mapping.get(`${projectId}:${status}`) ?? 'unmapped'
     // Status "Rejected" yang belum dipetakan langsung dikenali, tanpa perlu sync ulang.
     return c === 'unmapped' && suggestStatusCategory(status) === 'rejected' ? 'rejected' : c
   }
+}
+
+/**
+ * Jam pengerjaan: total durasi (jam kalender) item berada di status berkategori In Progress.
+ * `hist` urut waktu; status terakhir yang masih In Progress dihitung sampai `now`.
+ */
+export function workHours(hist: Pick<StatusHistory, 'toStatus' | 'changedAt'>[], isWork: (status: string) => boolean, now: Date): number {
+  let ms = 0
+  hist.forEach((h, i) => {
+    if (!isWork(h.toStatus)) return
+    const end = i + 1 < hist.length ? new Date(hist[i + 1].changedAt).getTime() : now.getTime()
+    ms += Math.max(0, end - new Date(h.changedAt).getTime())
+  })
+  return round2(ms / 3_600_000)
+}
+
+export function buildContext(data: KpiData, now: Date = new Date()) {
+  const catOf = makeCatOf(data.mappings)
 
   const historyByItem = new Map<string, StatusHistory[]>()
   for (const h of data.history) {
@@ -196,7 +216,8 @@ export function buildContext(data: KpiData) {
         break
       }
     }
-    derived.set(it.id, { category, doneAt, doneEstimated, rejectedAt, startedAt, startedEstimated })
+    const hours = workHours(hist, (st) => catOf(it.projectId, st) === 'in_progress', now)
+    derived.set(it.id, { category, doneAt, doneEstimated, rejectedAt, startedAt, startedEstimated, workHours: hours })
   }
 
   const unmappedStatuses = new Set<string>()
@@ -585,6 +606,8 @@ export interface MemberContribution {
   tasks: number
   wip: number
   reviews: number
+  /** Total jam pengerjaan (In Progress) task periode yang di-assign ke anggota. */
+  workHours: number
   spIncomplete: number
   /** Task selesai yang punya Target Date. */
   doneWithDue: number
@@ -612,7 +635,7 @@ export function memberContributions(
     let x = rows.get(id)
     if (!x) {
       const m = membersById.get(id)
-      x = { memberId: id, login: m?.login ?? id, name: m?.name ?? null, avatarUrl: m?.avatarUrl ?? null, isActive: m?.isActive ?? true, tasks: 0, spDone: 0, itemsDone: 0, wip: 0, reviews: 0, spIncomplete: 0, doneWithDue: 0, doneOnTime: 0, overdueOpen: 0, overdueOpenIds: [] }
+      x = { memberId: id, login: m?.login ?? id, name: m?.name ?? null, avatarUrl: m?.avatarUrl ?? null, isActive: m?.isActive ?? true, tasks: 0, spDone: 0, itemsDone: 0, wip: 0, reviews: 0, workHours: 0, spIncomplete: 0, doneWithDue: 0, doneOnTime: 0, overdueOpen: 0, overdueOpenIds: [] }
       rows.set(id, x)
     }
     return x
@@ -626,6 +649,8 @@ export function memberContributions(
       if (d.category === 'in_progress' || d.category === 'in_review') row(a).wip++
       if (!inPeriod(it, ctx, r)) continue
       row(a).tasks++
+      // shortcut: jam task dihitung penuh ke tiap assignee saat ini, bukan per periode assign masing-masing.
+      row(a).workHours = round2(row(a).workHours + d.workHours)
       if (d.category === 'done') {
         const x = row(a)
         x.itemsDone++
@@ -686,7 +711,7 @@ function evalTarget(v: KpiValue, data: KpiData, teamId: string | null, f: Filter
 export function computeKpis(data: KpiData, f: Filters, tz: string, now: Date = new Date()): KpiResult {
   const t0 = performance.now()
   const today = localDate(now, tz)
-  const ctx = buildContext(data)
+  const ctx = buildContext(data, now)
   const r = toRange(f.from, f.to, tz)
   // Task Rejected dianggap selesai tapi tidak masuk perhitungan KPI mana pun.
   const isRejected = (it: WorkItem) => ctx.derived.get(it.id)?.category === 'rejected'

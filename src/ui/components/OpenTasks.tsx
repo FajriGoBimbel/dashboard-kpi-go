@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { appTimezone } from '../../config/env'
 import type { WorkItem } from '../../db/types'
 import { diffDaysStr, localDate } from '../../domain/time'
 import { fmtDate } from '../format'
 import { useItems, useMembers } from '../hooks'
 import { Icon } from './Icon'
+import { TaskTimeline } from './TaskTimeline'
 
 function useLogins() {
   const members = useMembers()
@@ -13,7 +14,7 @@ function useLogins() {
 
 const byDue = (a: WorkItem, b: WorkItem) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || (a.number ?? 0) - (b.number ?? 0)
 
-function TaskCell({ it }: { it: WorkItem }) {
+function TaskCell({ it, open, onToggle }: { it: WorkItem; open: boolean; onToggle: () => void }) {
   return (
     <td className="min-w-56">
       {it.url ? (
@@ -23,7 +24,12 @@ function TaskCell({ it }: { it: WorkItem }) {
       ) : (
         it.title
       )}
-      <div className="text-xs text-muted">{it.number ? `#${it.number}` : '(draft)'}</div>
+      <div className="text-xs text-muted">
+        {it.number ? `#${it.number}` : '(draft)'} ·{' '}
+        <button className="text-accent-ink hover:underline" aria-expanded={open} onClick={onToggle}>
+          {open ? 'Tutup riwayat' : 'Riwayat'}
+        </button>
+      </div>
     </td>
   )
 }
@@ -31,6 +37,7 @@ function TaskCell({ it }: { it: WorkItem }) {
 /** Tabel task, urut Target Date terdekat. `rejectedAt` diisi untuk daftar Rejected. */
 function TaskTable({ items, today, rejectedAt }: { items: WorkItem[]; today: string; rejectedAt?: Map<string, string> }) {
   const login = useLogins()
+  const [openId, setOpenId] = useState<string | null>(null)
   return (
     <table className="table">
       <thead className="sticky top-0 z-10 bg-panel">
@@ -47,8 +54,9 @@ function TaskTable({ items, today, rejectedAt }: { items: WorkItem[]; today: str
           const late = it.dueDate ? diffDaysStr(it.dueDate, today) : null
           const overdue = late !== null && late > 0
           return (
-            <tr key={it.id} className="hover:bg-raised/60">
-              <TaskCell it={it} />
+            <Fragment key={it.id}>
+            <tr className="hover:bg-raised/60">
+              <TaskCell it={it} open={openId === it.id} onToggle={() => setOpenId(openId === it.id ? null : it.id)} />
               <td className="text-xs">{it.assigneeIds.map((a) => login.get(a) ?? a).join(', ') || '-'}</td>
               <td className="text-xs whitespace-nowrap">{it.currentStatus ?? '-'}</td>
               {rejectedAt ? (
@@ -62,6 +70,14 @@ function TaskTable({ items, today, rejectedAt }: { items: WorkItem[]; today: str
                 </>
               )}
             </tr>
+            {openId === it.id && (
+              <tr>
+                <td colSpan={rejectedAt ? 4 : 5}>
+                  <TaskTimeline item={it} />
+                </td>
+              </tr>
+            )}
+            </Fragment>
           )
         })}
       </tbody>

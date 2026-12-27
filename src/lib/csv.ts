@@ -17,7 +17,7 @@ export function toCsv(rows: (string | number | null | undefined)[][]): string {
 
 export function itemsToCsv(items: WorkItem[]): string {
   return toCsv([
-    ['id', 'type', 'number', 'title', 'url', 'state', 'status', 'kategori', 'level', 'estimasi_jam', 'sp_master', 'story_points', 'sp_status', 'perlu_dilengkapi', 'due_date', 'created_at', 'closed_at', 'merged_at', 'labels'],
+    ['id', 'type', 'number', 'title', 'url', 'state', 'status', 'kategori', 'level', 'estimasi_jam', 'sp_master', 'bonus', 'alasan_bonus', 'story_points', 'sp_status', 'perlu_dilengkapi', 'due_date', 'created_at', 'closed_at', 'merged_at', 'labels'],
     ...items.map((it) => [
       it.id,
       it.type,
@@ -30,6 +30,8 @@ export function itemsToCsv(items: WorkItem[]): string {
       it.level ?? it.rawLevel,
       it.estimateHours,
       it.spBase,
+      it.bonus,
+      it.bonusReason,
       it.storyPoints,
       it.spStatus,
       it.spMissing.join('; '),

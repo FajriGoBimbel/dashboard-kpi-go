@@ -19,6 +19,8 @@ export const envSchema = z.object({
   VITE_GITHUB_FIELD_CATEGORY: z.string().trim().min(1).default('Kategori'),
   VITE_GITHUB_FIELD_LEVEL: z.string().trim().min(1).default('Level'),
   VITE_GITHUB_FIELD_ESTIMATE_HOURS: z.string().trim().min(1).default('ESTIMASI (Hours)'),
+  VITE_GITHUB_FIELD_BONUS: z.string().trim().min(1).default('Bonus'),
+  VITE_GITHUB_FIELD_BONUS_REASON: z.string().trim().min(1).default('Alasan Bonus'),
   VITE_GITHUB_FIELD_DUE_DATE: z.string().trim().min(1).default('Due Date'),
   VITE_GITHUB_FIELD_MONTH: z.string().trim().min(1).default('Month'),
   VITE_GITHUB_FIELD_YEAR: z.string().trim().min(1).default('Years'),
@@ -45,6 +47,8 @@ export interface AppConfig {
     category: string
     level: string
     estimateHours: string
+    bonus: string
+    bonusReason: string
     dueDate: string
     /** Field periode task (single select bulan, mis. "Oktober"). */
     month: string
@@ -90,6 +94,8 @@ export function parseEnv(raw: Record<string, unknown>): EnvResult {
         category: e.VITE_GITHUB_FIELD_CATEGORY,
         level: e.VITE_GITHUB_FIELD_LEVEL,
         estimateHours: e.VITE_GITHUB_FIELD_ESTIMATE_HOURS,
+        bonus: e.VITE_GITHUB_FIELD_BONUS,
+        bonusReason: e.VITE_GITHUB_FIELD_BONUS_REASON,
         dueDate: e.VITE_GITHUB_FIELD_DUE_DATE,
         month: e.VITE_GITHUB_FIELD_MONTH,
         year: e.VITE_GITHUB_FIELD_YEAR,

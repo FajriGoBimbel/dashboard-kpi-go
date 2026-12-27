@@ -64,7 +64,11 @@ export interface WorkItem {
   rawLevel: string | null
   taskCategory: string | null
   level: Level | null
+  /** Informasi saja, tidak lagi dipakai di SP. */
   estimateHours: number | null
+  /** Bonus SP dan alasannya dari field project (undefined = data lama sebelum sync ulang). */
+  bonus?: number | null
+  bonusReason?: string | null
   spBase: number | null
   storyPoints: number | null
   spStatus: SpStatus
@@ -87,6 +91,15 @@ export interface WorkItem {
    * Null bila field kosong; item lama tanpa nilai ini memakai tanggal selesai sebagai periode.
    */
   periodMonth?: string | null
+  /** Riwayat assign/unassign PIC dari timeline GitHub (undefined untuk draft/data lama). */
+  assignEvents?: AssignEvent[]
+}
+
+export interface AssignEvent {
+  kind: 'assigned' | 'unassigned'
+  login: string
+  at: string
+  actor: string | null
 }
 
 export interface StatusHistory {
@@ -96,6 +109,8 @@ export interface StatusHistory {
   toStatus: string
   changedAt: string
   source: 'github_event' | 'observed'
+  /** Login yang mengubah status (hanya github_event). */
+  actor?: string | null
 }
 
 export interface PrReview {

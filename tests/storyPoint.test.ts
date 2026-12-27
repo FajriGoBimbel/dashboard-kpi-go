@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { buildMasterSeed, computeStoryPoints, masterMap, normalizeCategory, normalizeLevel } from '../src/domain/storyPoint'
 
 const master = masterMap(buildMasterSeed())
-const sp = (rawCategory: string | null, rawLevel: string | null, estimateHours: number | null | undefined) =>
-  computeStoryPoints({ rawCategory, rawLevel, estimateHours }, master)
+const sp = (rawCategory: string | null, rawLevel: string | null, bonus: number | null | undefined) =>
+  computeStoryPoints({ rawCategory, rawLevel, bonus }, master)
 
 describe('Master SP seed', () => {
   it('berisi 33 baris (11 kategori x 3 level), 4 kategori baru belum terkonfirmasi', () => {
@@ -14,26 +14,28 @@ describe('Master SP seed', () => {
   })
 })
 
-describe('Rumus SP = SP Master + ESTIMASI (Hours)', () => {
-  it('TASK A: Bug Simple 1 jam = 2 SP', () => {
+describe('Rumus SP = SP Master + Bonus', () => {
+  it('TASK A: Bug Simple bonus 1 = 2 SP', () => {
     const r = sp('Bug', 'Simple', 1)
     expect(r.storyPoints).toBe(2)
     expect(r.spBase).toBe(1)
     expect(r.spStatus).toBe('complete')
     expect(r.spMasterId).toBe('bug:simple')
   })
-  it('TASK B: Enhance Medium 3 jam = 7 SP', () => {
+  it('TASK B: Enhance Medium bonus 3 = 7 SP', () => {
     expect(sp('Enhance', 'Medium', 3).storyPoints).toBe(7)
   })
-  it('TASK C: List Endpoint Simple 2 jam = 2.5 SP', () => {
+  it('TASK C: List Endpoint Simple bonus 2 = 2.5 SP', () => {
     expect(sp('List Endpoint', 'Simple', 2).storyPoints).toBe(2.5)
   })
-  it('jam desimal dibulatkan 2 desimal', () => {
+  it('bonus desimal dibulatkan 2 desimal', () => {
     expect(sp('Bug', 'Complex', 1.555).storyPoints).toBe(5.56)
     expect(sp('List Endpoint', 'Medium', 0.1 + 0.2).storyPoints).toBe(1.3)
   })
-  it('jam 0 valid', () => {
+  it('bonus 0 / kosong = SP master saja', () => {
     expect(sp('Test', 'Simple', 0).storyPoints).toBe(1)
+    expect(sp('Test', 'Simple', null)).toMatchObject({ storyPoints: 1, spStatus: 'complete', spMissing: [] })
+    expect(sp('Test', 'Simple', undefined).storyPoints).toBe(1)
   })
 })
 
@@ -63,18 +65,14 @@ describe('Normalisasi kategori & level', () => {
 })
 
 describe('Kualitas data (FR-13)', () => {
-  it('jam kosong -> incomplete, SP tidak dihitung', () => {
-    const r = sp('Bug', 'Simple', null)
+  it('bonus tidak valid (teks) -> incomplete, SP tidak dihitung', () => {
+    const r = sp('Bug', 'Simple', Number.NaN)
     expect(r.spStatus).toBe('incomplete')
     expect(r.storyPoints).toBeNull()
-    expect(r.spMissing).toEqual(['estimasi jam'])
+    expect(r.spMissing).toEqual(['bonus (tidak valid)'])
   })
   it('kategori & level kosong -> incomplete dengan daftar field kurang', () => {
     expect(sp(null, null, 2).spMissing).toEqual(['kategori', 'level'])
-  })
-  it('jam negatif / NaN -> incomplete', () => {
-    expect(sp('Bug', 'Simple', -1).spStatus).toBe('incomplete')
-    expect(sp('Bug', 'Simple', Number.NaN).spStatus).toBe('incomplete')
   })
   it('kategori tidak dikenal -> unmapped', () => {
     const r = sp('Dokumentasi', 'Simple', 1)
@@ -86,6 +84,6 @@ describe('Kualitas data (FR-13)', () => {
   })
   it('master diubah -> SP berubah', () => {
     const m2 = masterMap(buildMasterSeed().map((r) => (r.id === 'bug:simple' ? { ...r, points: 3 } : r)))
-    expect(computeStoryPoints({ rawCategory: 'Bug', rawLevel: 'S', estimateHours: 1 }, m2).storyPoints).toBe(4)
+    expect(computeStoryPoints({ rawCategory: 'Bug', rawLevel: 'S', bonus: 1 }, m2).storyPoints).toBe(4)
   })
 })
