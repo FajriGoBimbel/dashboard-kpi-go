@@ -43,3 +43,33 @@ export function weekStart(date: string): string {
 export function hoursBetween(a: string, b: string): number {
   return (new Date(b).getTime() - new Date(a).getTime()) / 3600_000
 }
+
+/**
+ * Jadwal kerja (jam lokal, istirahat sudah dikeluarkan), indeks = hari 0 Minggu .. 6 Sabtu.
+ * shortcut: tetap di kode dan hari libur nasional tetap dihitung, pindahkan ke Pengaturan bila jadwal sering berubah.
+ */
+const WEEKDAY: [number, number][] = [[9, 12], [13, 17]]
+const WORK_SCHEDULE: [number, number][][] = [[], WEEKDAY, WEEKDAY, WEEKDAY, WEEKDAY, [[9, 11.5], [13.5, 17]], [[9, 12], [13, 16]]]
+
+const shiftCache = new Map<string, [number, number][]>()
+function shiftsOf(date: string, tz: string): [number, number][] {
+  const key = `${tz}:${date}`
+  let s = shiftCache.get(key)
+  if (!s) {
+    const day = new Date(dayStartIso(date, tz)).getTime()
+    s = WORK_SCHEDULE[new Date(`${date}T00:00:00Z`).getUTCDay()].map(([from, to]) => [day + from * 3600_000, day + to * 3600_000])
+    shiftCache.set(key, s)
+  }
+  return s
+}
+
+/** Lama waktu (ms) antara dua instant yang berada di dalam jadwal kerja. */
+export function workingMs(from: number, to: number, tz: string): number {
+  if (to <= from) return 0
+  const last = localDate(new Date(to), tz)
+  let ms = 0
+  for (let d = localDate(new Date(from), tz); d <= last; d = addDaysStr(d, 1)) {
+    for (const [a, b] of shiftsOf(d, tz)) ms += Math.max(0, Math.min(to, b) - Math.max(from, a))
+  }
+  return ms
+}

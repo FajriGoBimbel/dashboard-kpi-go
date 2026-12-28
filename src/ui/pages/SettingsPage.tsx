@@ -175,7 +175,7 @@ function StatusTab() {
     <div className="space-y-4">
       <p className="text-sm text-muted">
         KPI memakai kategori hasil pemetaan, bukan nama status mentah. Status "Belum dipetakan" dikecualikan dari KPI berbasis status. Saran otomatis ditandai
-        "saran". Switch "Hitung jam pengerjaan" menentukan status yang durasinya dijumlahkan sebagai jam pengerjaan, dihitung sejak task di-assign ke PIC; bawaannya mengikuti kategori In Progress.
+        "saran". Switch "Hitung jam pengerjaan" menentukan status yang durasinya dijumlahkan sebagai jam pengerjaan, dihitung selama task di-assign ke PIC dan hanya di jam kerja (Senin–Kamis 9–17, istirahat 12–13; Jumat 9–17, istirahat 11.30–13.30; Sabtu 9–16, istirahat 12–13); bawaannya mengikuti kategori In Progress.
         Bila status akhir (mis. Done) diaktifkan, jamnya terus bertambah. Switch "Tanda selesai" menentukan status yang berarti PIC selesai mengerjakan (bawaan:
         kategori In Review): yang dipakai tanggal pertama masuk ke salah satunya, diulang bila task kembali ke Backlog/In Progress. Task yang tidak pernah
         melewatinya memakai tanggal naik prod.
