@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { StatusMapping, WorkItem } from '../src/db/types'
-import { computeKpis, ratio, scopeItems, stats, type Filters, type KpiData } from '../src/domain/kpi'
+import { buildContext, computeKpis, ratio, scopeItems, stats, targetGap, workHours, type Filters, type KpiData } from '../src/domain/kpi'
 import { periodMonthOf } from '../src/domain/period'
 import { suggestStatusCategory } from '../src/domain/statusMapping'
+import { fmtHours } from '../src/ui/format'
 
 const TZ = 'Asia/Jakarta'
 const P = 'P1'
@@ -378,5 +379,106 @@ describe('Kartu Kategori Bug', () => {
     expect(r.kpis.bug_tasks.value).toBe(3)
     expect(r.kpis.bug_tasks.itemIds.sort()).toEqual(['b1', 'b2', 'b3'])
     expect(r.kpis.bug_tasks.note).toBe('SP 5 · 1 Production (3 SP)')
+  })
+})
+
+describe('Jam pengerjaan sesuai switch pemetaan status', () => {
+  const history = [
+    ['Todo', '2026-11-03T00:00:00Z'],
+    ['In Progress', '2026-11-03T01:00:00Z'],
+    ['In Review', '2026-11-03T03:00:00Z'],
+    ['Done', '2026-11-03T07:00:00Z'],
+  ].map(([toStatus, changedAt]) => ({ workItemId: 'a', fromStatus: null, toStatus, changedAt, source: 'github_event' as const }))
+  const hours = (on: Record<string, boolean>) =>
+    buildContext(data([item('a', { currentStatus: 'Done' })], { history, mappings: mappings.map((m) => ({ ...m, countsWork: on[m.githubStatusName] })) })).derived.get('a')!.workHoursBy.get('u1')
+
+  it('tanpa pengaturan: hanya kategori In Progress', () => expect(hours({})).toBe(2))
+  it('status lain bisa diaktifkan', () => expect(hours({ 'In Review': true })).toBe(6))
+  it('In Progress bisa dimatikan', () => expect(hours({ 'In Progress': false })).toBe(0))
+
+  it('total jam di kartu Total Task: tiap task sekali walau dua PIC, sama dengan titik tren', () => {
+    const patch = { periodMonth: '2026-11', currentStatus: 'Done', closedAt: '2026-11-03T07:00:00Z' }
+    const r = computeKpis(data([item('a', { ...patch, assigneeIds: ['u1', 'u2'] }), item('z', patch)], { history }), filters, TZ, NOW)
+    expect(r.kpis.total_tasks).toMatchObject({ value: 2, workHours: 2 })
+    expect(r.trend.at(-1)).toMatchObject({ bucket: '2026-11', workHours: 2 })
+  })
+
+  // Todo dihitung (00:00-01:00), In Progress (01:00-03:00), In Review (03:00-07:00).
+  const ev = (kind: 'assigned' | 'unassigned', login: string, time: string) => ({ kind, login, at: `2026-11-03T${time}:00Z`, actor: null })
+  const held = (assignEvents: WorkItem['assignEvents'], login?: string, assigneeIds = ['u1']) =>
+    workHours(history, (s) => s !== 'Done', new Date('2026-11-10T00:00:00Z'), { assignEvents, assigneeIds }, login)
+
+  it('mulai dihitung saat di-assign, bukan sejak Todo', () => {
+    expect(held([ev('assigned', 'a', '00:45')])).toBe(6.25)
+    expect(held([ev('assigned', 'a', '08:00')])).toBe(0)
+  })
+  it('pindah PIC: tiap PIC hanya jam selama memegang task', () => {
+    const events = [ev('assigned', 'a', '01:00'), ev('assigned', 'b', '02:00'), ev('unassigned', 'a', '03:00')]
+    expect([held(events, 'a'), held(events, 'b'), held(events)]).toEqual([2, 5, 6])
+  })
+  it('jeda tanpa PIC tidak dihitung', () => expect(held([ev('unassigned', 'a', '01:00'), ev('assigned', 'a', '05:00')])).toBe(3))
+  it('tanpa riwayat assign: penuh; belum pernah di-assign: 0', () => {
+    expect(held(undefined)).toBe(7)
+    expect(held([], undefined, [])).toBe(0)
+  })
+})
+
+it('fmtHours: jam desimal menjadi jam dan menit', () => {
+  expect([254.32, 0.28, 2, 1.999, 0, undefined].map(fmtHours)).toEqual(['254 jam 19 mnt', '17 mnt', '2 jam', '2 jam', '0 mnt', '-'])
+})
+
+it('targetGap: lewat, tepat, lebih cepat (tanggal WIB), belum selesai, tanpa target, Rejected', () => {
+  const gap = (dueDate: string | null, prodAt: string | null, category: 'done' | 'in_progress' | 'rejected' = 'done') =>
+    targetGap(item('a', { dueDate }), { category, prodAt }, '2026-11-20', TZ)
+  // 18:00Z = 01:00 WIB hari berikutnya.
+  expect(gap('2026-11-10', '2026-11-10T18:00:00Z')).toEqual({ days: 1, done: true })
+  expect(gap('2026-11-10', '2026-11-10T03:00:00Z')).toEqual({ days: 0, done: true })
+  expect(gap('2026-11-10', '2026-11-07T03:00:00Z')).toEqual({ days: -3, done: true })
+  expect(gap('2026-11-18', null, 'in_progress')).toEqual({ days: 2, done: false })
+  expect(gap(null, '2026-11-10T03:00:00Z')).toBeNull()
+  expect(gap('2026-11-10', null, 'rejected')).toBeNull()
+})
+
+describe('Selesai dikerjakan & naik prod', () => {
+  const maps: StatusMapping[] = [
+    ...mappings,
+    ...(['Ready To Review', 'On Staging'] as const).map((n) => ({ id: `${P}:${n}`, projectId: P, githubStatusName: n, category: 'in_review' as const, isSuggested: true })),
+    { id: `${P}:Testing`, projectId: P, githubStatusName: 'Testing', category: 'in_review', isSuggested: false, marksFinished: false },
+  ]
+  /** Satu status per hari mulai 1 Nov; hasil = tanggal selesai dan naik prod. */
+  const run = (...path: string[]) => {
+    const history = path.map((toStatus, i) => ({ workItemId: 'a', fromStatus: null, toStatus, changedAt: `2026-11-0${i + 1}T03:00:00Z`, source: 'github_event' as const }))
+    const d = buildContext(data([item('a', { currentStatus: path.at(-1)!, closedAt: '2026-11-19T03:00:00Z' })], { history, mappings: maps }), NOW).derived.get('a')!
+    return [d.finishedAt, d.prodAt].map((x) => (x ? Number(x.slice(8, 10)) : null))
+  }
+  it.each([
+    [['In Progress', 'Ready To Review', 'On Staging', 'Done'], [2, 4]],
+    [['In Progress', 'On Staging', 'Done'], [2, 3]],
+    [['Ready To Review', 'In Progress', 'Ready To Review', 'Done'], [3, 4]],
+    [['Ready To Review', 'In Progress'], [null, null]],
+    [['In Progress', 'Ready To Review'], [2, null]],
+    [['Ready To Review', 'Testing', 'Done'], [1, 3]],
+    [['In Progress', 'Testing', 'Done'], [3, 3]],
+    [['In Progress', 'Testing'], [null, null]],
+  ])('%j -> %j', (path, out) => expect(run(...path)).toEqual(out))
+
+  it('tanpa event GitHub: naik prod dan selesai = tanggal issue ditutup', () => {
+    const d = buildContext(data([item('a', { currentStatus: 'Done', closedAt: '2026-11-05T03:00:00Z' })]), NOW).derived.get('a')!
+    expect([d.finishedAt, d.prodAt]).toEqual(['2026-11-05T03:00:00Z', '2026-11-05T03:00:00Z'])
+  })
+  it('Tepat waktu dan Lewat target memakai naik prod, bukan tanggal selesai', () => {
+    const at = (workItemId: string, toStatus: string, day: string) => ({ workItemId, fromStatus: null, toStatus, changedAt: `2026-11-${day}T03:00:00Z`, source: 'github_event' as const })
+    const base = { periodMonth: '2026-11', dueDate: '2026-11-05' }
+    const r = computeKpis(
+      data([item('prod', { ...base, currentStatus: 'Done' }), item('wait', { ...base, currentStatus: 'On Staging' }), item('ok', { ...base, dueDate: '2026-11-10', currentStatus: 'Done' })], {
+        mappings: maps,
+        history: [at('prod', 'On Staging', '04'), at('prod', 'Done', '10'), at('wait', 'On Staging', '05'), at('ok', 'On Staging', '04'), at('ok', 'Done', '10')],
+      }),
+      filters,
+      TZ,
+      NOW,
+    )
+    expect(r.members[0]).toMatchObject({ doneWithDue: 2, doneOnTime: 1, overdueOpenIds: ['wait'] })
+    expect(r.kpis.overdue_rate.itemIds).toEqual(['wait'])
   })
 })

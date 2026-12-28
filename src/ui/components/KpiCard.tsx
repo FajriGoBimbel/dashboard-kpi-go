@@ -1,5 +1,5 @@
 import { KPI_META, type KpiValue } from '../../domain/kpi'
-import { fmtKpi, fmtNumber } from '../format'
+import { fmtHours, fmtKpi, fmtNumber } from '../format'
 import { Icon } from './Icon'
 
 function delta(v: KpiValue) {
@@ -62,6 +62,11 @@ export function KpiCard({ kpi, spark, onOpen }: { kpi: KpiValue; spark?: SparkPo
           {!!kpi.spIncomplete && <span className="badge bg-warn-soft text-warn">{kpi.spIncomplete} item SP belum lengkap</span>}
           {!!kpi.excluded && <span className="badge bg-canvas text-muted">{kpi.excluded} item dikecualikan</span>}
           {!!kpi.estimated && <span className="badge bg-canvas text-muted">perkiraan ({kpi.estimated} item)</span>}
+        </span>
+      )}
+      {kpi.workHours !== undefined && (
+        <span className="mt-1 text-sm">
+          Jam pengerjaan: <strong className="tabular-nums">{fmtHours(kpi.workHours)}</strong>
         </span>
       )}
       {kpi.note && <span className="mt-1 text-xs text-muted">{kpi.note}</span>}

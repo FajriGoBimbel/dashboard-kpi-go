@@ -4,7 +4,7 @@ import { FilterBar } from '../components/FilterBar'
 import { PageHeader } from '../components/Layout'
 import { KpiSkeleton } from '../components/States'
 import { useFilters } from '../filters'
-import { fmtNumber } from '../format'
+import { fmtHours, fmtNumber } from '../format'
 
 /** Kontribusi anggota tanpa ranking (FR-16): diurutkan alfabetis. */
 export function MembersPage() {
@@ -47,7 +47,7 @@ export function MembersPage() {
                   <th className="text-right">Task selesai</th>
                   {/* <th className="text-right">WIP saat ini</th> */}
                   <th className="text-right">Review PR</th>
-                  <th className="text-right" title="Total durasi task periode ini berada di status In Progress">Jam pengerjaan</th>
+                  <th className="text-right" title="Total durasi task periode ini berada di status yang dihitung sebagai jam pengerjaan (Pengaturan > Pemetaan status)">Jam pengerjaan</th>
                 </tr>
               </thead>
               <tbody>
@@ -69,7 +69,7 @@ export function MembersPage() {
                     <td className="text-right tabular-nums">{r.itemsDone}</td>
                     {/* <td className="text-right tabular-nums">{r.wip}</td> */}
                     <td className="text-right tabular-nums">{r.reviews}</td>
-                    <td className="text-right tabular-nums">{fmtNumber(r.workHours)}</td>
+                    <td className="text-right whitespace-nowrap tabular-nums">{fmtHours(r.workHours)}</td>
                   </tr>
                 ))}
                 {!rows.length && (

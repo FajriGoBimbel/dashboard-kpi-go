@@ -170,6 +170,19 @@ dialog {
   .segmented button[aria-pressed='true'] {
     @apply bg-ink font-semibold text-canvas;
   }
+  .switch {
+    @apply relative h-5 w-9 cursor-pointer appearance-none rounded-full border border-field bg-canvas align-middle;
+  }
+  .switch::before {
+    content: '';
+    @apply absolute top-0.5 left-0.5 h-3.5 w-3.5 rounded-full bg-field transition-transform;
+  }
+  .switch:checked {
+    @apply border-accent-ink bg-accent;
+  }
+  .switch:checked::before {
+    @apply translate-x-4 bg-on-accent;
+  }
   /* Deretan KPI: satu panel, garis pemisah antar kartu di susunan kolom berapa pun. */
   .kpi-strip {
     @apply grid overflow-hidden;

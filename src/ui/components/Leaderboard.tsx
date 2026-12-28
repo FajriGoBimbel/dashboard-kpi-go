@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import type { MemberContribution } from '../../domain/kpi'
 import { buildLeaderboard, STAR_MIN_SP, type LeaderRow, starAwards } from '../../domain/leaderboard'
-import { fmtNumber } from '../format'
+import { fmtHours, fmtNumber } from '../format'
 import { Avatar } from './Avatar'
 import { OpenTasks } from './OpenTasks'
 
 const pct = (v: number | null) => (v === null ? '-' : `${Math.round(v * 100)}%`)
 const TOP = 10
 
-type SortKey = 'rank' | 'itemsDone' | 'completion' | 'onTime' | 'open' | 'overdueOpen'
+type SortKey = 'rank' | 'workHours' | 'itemsDone' | 'completion' | 'onTime' | 'open' | 'overdueOpen'
 const openCount = (r: LeaderRow) => r.tasks - r.itemsDone
 const SORT_VALUE: Record<SortKey, (r: LeaderRow) => number> = {
   rank: (r) => -r.rank,
+  workHours: (r) => r.workHours,
   itemsDone: (r) => r.itemsDone,
   completion: (r) => r.completion ?? -1,
   onTime: (r) => r.onTime ?? -1,
@@ -67,6 +68,7 @@ export function Leaderboard({
               <th className="w-8">#</th>
               <th>Anggota</th>
               {th('rank', `SP selesai (garis: ${STAR_MIN_SP} SP)`, 'w-[34%]')}
+              {th('workHours', 'Jam pengerjaan')}
               {th('itemsDone', 'Production / Task')}
               {th('completion', 'Penyelesaian')}
               {th('onTime', 'Tepat waktu')}
@@ -115,11 +117,12 @@ export function Leaderboard({
                       <div className="absolute -inset-y-1 w-0.5 bg-ink" style={{ left: `${(STAR_MIN_SP / scale) * 100}%` }} />
                     </div>
                   </td>
+                  <td className="text-right whitespace-nowrap tabular-nums">{fmtHours(r.workHours)}</td>
                   <td className="text-right whitespace-nowrap tabular-nums">
                     <strong>{r.itemsDone}</strong> / {r.tasks}
                   </td>
                   <td className="text-right tabular-nums">{pct(r.completion)}</td>
-                  <td className="text-right tabular-nums" title={`${r.doneOnTime} dari ${r.doneWithDue} task ber-Target Date`}>
+                  <td className="text-right tabular-nums" title={`${r.doneOnTime} dari ${r.doneWithDue} task Production ber-Target Date naik prod sebelum atau pada target`}>
                     {pct(r.onTime)}
                   </td>
                   <td className="text-right tabular-nums">
@@ -153,7 +156,7 @@ export function Leaderboard({
       </div>
       <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 text-xs text-muted">
         <p className="max-w-[80ch]">
-          Peringkat menurut SP selesai, lalu jumlah task Production. Satu task dengan beberapa assignee dihitung penuh untuk tiap assignee.
+          Peringkat menurut SP selesai, lalu jumlah task Production; jam pengerjaan tidak memengaruhi peringkat. Satu task dengan beberapa assignee dihitung penuh untuk tiap assignee.
         </p>
         {rows.length > TOP && (
           <button className="text-sm text-accent-ink hover:underline" onClick={() => setAll(!all)}>

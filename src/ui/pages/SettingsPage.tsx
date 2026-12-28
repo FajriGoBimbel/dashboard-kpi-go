@@ -4,7 +4,7 @@ import { useSearchParams } from 'react-router-dom'
 import { db } from '../../db/db'
 import type { KpiTarget, StatusCategory, StoryPointMaster, Team } from '../../db/types'
 import { KPI_KEYS, KPI_META } from '../../domain/kpi'
-import { STATUS_CATEGORIES } from '../../domain/statusMapping'
+import { STATUS_CATEGORIES, countsWork, marksFinished } from '../../domain/statusMapping'
 import { LEVELS, LEVEL_LABEL, MASTER_SEED, buildMasterSeed, round2 } from '../../domain/storyPoint'
 import { downloadFile } from '../../lib/csv'
 import { exportSettings, importSettings, parseSettingsFile, type SettingsFile } from '../../lib/settingsIO'
@@ -175,7 +175,10 @@ function StatusTab() {
     <div className="space-y-4">
       <p className="text-sm text-muted">
         KPI memakai kategori hasil pemetaan, bukan nama status mentah. Status "Belum dipetakan" dikecualikan dari KPI berbasis status. Saran otomatis ditandai
-        "saran".
+        "saran". Switch "Hitung jam pengerjaan" menentukan status yang durasinya dijumlahkan sebagai jam pengerjaan, dihitung sejak task di-assign ke PIC; bawaannya mengikuti kategori In Progress.
+        Bila status akhir (mis. Done) diaktifkan, jamnya terus bertambah. Switch "Tanda selesai" menentukan status yang berarti PIC selesai mengerjakan (bawaan:
+        kategori In Review): yang dipakai tanggal pertama masuk ke salah satunya, diulang bila task kembali ke Backlog/In Progress. Task yang tidak pernah
+        melewatinya memakai tanggal naik prod.
       </p>
       {projects.map((p) => {
         const rows = mappings.filter((m) => m.projectId === p.id)
@@ -188,6 +191,8 @@ function StatusTab() {
                   <th>Status GitHub</th>
                   <th className="text-right">Item</th>
                   <th>Kategori standar</th>
+                  <th>Hitung jam pengerjaan</th>
+                  <th>Tanda selesai</th>
                 </tr>
               </thead>
               <tbody>
@@ -212,6 +217,26 @@ function StatusTab() {
                         ))}
                       </select>
                       {m.isSuggested && m.category !== 'unmapped' && <span className="badge ml-2 bg-accent-soft text-accent-ink">saran</span>}
+                    </td>
+                    <td>
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        className="switch"
+                        checked={countsWork(m)}
+                        onChange={(e) => void db.statusMappings.update(m.id, { countsWork: e.target.checked })}
+                        aria-label={`Hitung jam pengerjaan untuk status ${m.githubStatusName}`}
+                      />
+                    </td>
+                    <td>
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        className="switch"
+                        checked={marksFinished(m)}
+                        onChange={(e) => void db.statusMappings.update(m.id, { marksFinished: e.target.checked })}
+                        aria-label={`Tanda selesai untuk status ${m.githubStatusName}`}
+                      />
                     </td>
                   </tr>
                 ))}
