@@ -29,6 +29,10 @@ export interface StatusMapping {
   githubStatusName: string
   category: StatusCategory
   isSuggested: boolean
+  /** Durasi status ini dihitung sebagai jam pengerjaan. Undefined = ikut kategori (In Progress). */
+  countsWork?: boolean
+  /** Masuk status ini = PIC selesai mengerjakan. Undefined = ikut kategori (In Review). */
+  marksFinished?: boolean
 }
 
 export interface StoryPointMaster {

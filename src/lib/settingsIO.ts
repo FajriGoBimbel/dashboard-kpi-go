@@ -20,6 +20,8 @@ export const settingsFileSchema = z.object({
       githubStatusName: z.string().min(1),
       category: z.enum(['backlog', 'in_progress', 'in_review', 'done', 'rejected', 'unmapped']),
       isSuggested: z.boolean().default(false),
+      countsWork: z.boolean().optional(),
+      marksFinished: z.boolean().optional(),
     }),
   ),
   kpiTargets: z.array(

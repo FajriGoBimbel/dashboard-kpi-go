@@ -26,6 +26,14 @@ export function fmtKpi(v: number | null, unit: KpiValue['unit']): string {
 const dt = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: appTimezone })
 const d = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeZone: appTimezone })
 
+/** Jam desimal menjadi jam dan menit, mis. 254.32 -> "254 jam 19 mnt". */
+export function fmtHours(hours: number | null | undefined): string {
+  if (hours === null || hours === undefined) return '-'
+  const m = Math.round(hours * 60)
+  const h = Math.floor(m / 60)
+  return [h && `${h} jam`, (m % 60 || !h) && `${m % 60} mnt`].filter(Boolean).join(' ')
+}
+
 export const fmtDateTime = (iso: string | null | undefined) => (iso ? dt.format(new Date(iso)) : '-')
 export const fmtDate = (iso: string | null | undefined) => (iso ? d.format(new Date(iso.length === 10 ? `${iso}T12:00:00Z` : iso)) : '-')
 

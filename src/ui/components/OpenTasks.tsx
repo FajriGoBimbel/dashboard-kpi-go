@@ -1,10 +1,12 @@
 import { Fragment, useState } from 'react'
 import { appTimezone } from '../../config/env'
 import type { WorkItem } from '../../db/types'
-import { diffDaysStr, localDate } from '../../domain/time'
+import { targetGap, type ItemDerived } from '../../domain/kpi'
+import { localDate } from '../../domain/time'
 import { fmtDate } from '../format'
-import { useItems, useMembers } from '../hooks'
+import { useDerived, useItems, useMembers } from '../hooks'
 import { Icon } from './Icon'
+import { TargetBadge } from './ItemTable'
 import { TaskTimeline } from './TaskTimeline'
 
 function useLogins() {
@@ -35,7 +37,7 @@ function TaskCell({ it, open, onToggle }: { it: WorkItem; open: boolean; onToggl
 }
 
 /** Tabel task, urut Target Date terdekat. `rejectedAt` diisi untuk daftar Rejected. */
-function TaskTable({ items, today, rejectedAt }: { items: WorkItem[]; today: string; rejectedAt?: Map<string, string> }) {
+function TaskTable({ items, today, derived, rejectedAt }: { items: WorkItem[]; today: string; derived: Map<string, ItemDerived>; rejectedAt?: Map<string, string> }) {
   const login = useLogins()
   const [openId, setOpenId] = useState<string | null>(null)
   return (
@@ -46,13 +48,11 @@ function TaskTable({ items, today, rejectedAt }: { items: WorkItem[]; today: str
           <th>Assignee</th>
           <th>Status</th>
           <th>{rejectedAt ? 'Selesai (Rejected)' : 'Target'}</th>
-          {!rejectedAt && <th className="text-right">Lewat</th>}
+          {!rejectedAt && <th>Ketepatan</th>}
         </tr>
       </thead>
       <tbody>
         {items.map((it) => {
-          const late = it.dueDate ? diffDaysStr(it.dueDate, today) : null
-          const overdue = late !== null && late > 0
           return (
             <Fragment key={it.id}>
             <tr className="hover:bg-raised/60">
@@ -63,9 +63,9 @@ function TaskTable({ items, today, rejectedAt }: { items: WorkItem[]; today: str
                 <td className="text-xs whitespace-nowrap">{fmtDate(rejectedAt.get(it.id))}</td>
               ) : (
                 <>
-                  <td className={`text-xs whitespace-nowrap ${overdue ? 'font-semibold text-bad' : ''}`}>{fmtDate(it.dueDate)}</td>
-                  <td className={`text-right text-xs whitespace-nowrap tabular-nums ${overdue ? 'font-semibold text-bad' : 'text-muted'}`}>
-                    {late === null ? '-' : overdue ? `${late} hari` : late === 0 ? 'hari ini' : `sisa ${-late} hari`}
+                  <td className="text-xs whitespace-nowrap">{fmtDate(it.dueDate)}</td>
+                  <td className="text-xs whitespace-nowrap">
+                    <TargetBadge item={it} derived={derived.get(it.id)} today={today} />
                   </td>
                 </>
               )}
@@ -88,8 +88,9 @@ function TaskTable({ items, today, rejectedAt }: { items: WorkItem[]; today: str
 /** Daftar task yang belum Production (belum Done), urut Target Date terdekat. */
 export function OpenTasks({ ids }: { ids: string[] }) {
   const items = useItems(ids)
-  const [today] = useState(() => localDate(new Date(), appTimezone))
-  return <TaskTable items={[...items].sort(byDue)} today={today} />
+  const [now] = useState(() => new Date())
+  const derived = useDerived(items, now)
+  return <TaskTable items={[...items].sort(byDue)} today={localDate(now, appTimezone)} derived={derived} />
 }
 
 type View = 'all' | 'overdue' | 'week' | 'nodate' | 'rejected'
@@ -114,19 +115,24 @@ export function TaskBoard({
   const login = useLogins()
   const [view, setView] = useState<View>('all')
   const [q, setQ] = useState('')
-  const [today] = useState(() => localDate(new Date(), appTimezone))
+  const [now] = useState(() => new Date())
+  const today = localDate(now, appTimezone)
+  const derived = useDerived(open, now)
 
   const needle = q.trim().toLowerCase()
   const match = (it: WorkItem) =>
     (!memberId || it.assigneeIds.includes(memberId)) &&
     (!needle || `${it.title} #${it.number ?? ''} ${it.currentStatus ?? ''} ${it.assigneeIds.map((a) => login.get(a) ?? '').join(' ')}`.toLowerCase().includes(needle))
-  const lateDays = (it: WorkItem) => (it.dueDate ? diffDaysStr(it.dueDate, today) : null)
+  const gapOf = (it: WorkItem) => {
+    const d = derived.get(it.id)
+    return d ? targetGap(it, d, today, appTimezone) : null
+  }
   const IN_VIEW: Record<Exclude<View, 'rejected'>, (it: WorkItem) => boolean> = {
     all: () => true,
-    overdue: (it) => (lateDays(it) ?? 0) > 0,
+    overdue: (it) => (gapOf(it)?.days ?? 0) > 0,
     week: (it) => {
-      const d = lateDays(it)
-      return d !== null && d <= 0 && d >= -7
+      const g = gapOf(it)
+      return !!g && !g.done && g.days <= 0 && g.days >= -7
     },
     nodate: (it) => !it.dueDate,
   }
@@ -172,7 +178,7 @@ export function TaskBoard({
       {view === 'rejected' && <p className="mb-2 text-xs text-muted">Dianggap selesai pada tanggal status berubah ke Rejected, tidak dihitung di KPI.</p>}
       {items.length ? (
         <div className="max-h-[30rem] overflow-auto print:max-h-none print:overflow-visible">
-          <TaskTable items={items} today={today} rejectedAt={view === 'rejected' ? new Map(rejected.map((r) => [r.id, r.rejectedAt])) : undefined} />
+          <TaskTable items={items} today={today} derived={derived} rejectedAt={view === 'rejected' ? new Map(rejected.map((r) => [r.id, r.rejectedAt])) : undefined} />
         </div>
       ) : (
         <div className="py-8 text-center text-sm text-muted">

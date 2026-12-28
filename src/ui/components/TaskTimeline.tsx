@@ -2,8 +2,8 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
 import { db } from '../../db/db'
 import type { WorkItem } from '../../db/types'
-import { makeCatOf, workHours } from '../../domain/kpi'
-import { fmtDateTime, fmtNumber } from '../format'
+import { makeIsWork, workHours } from '../../domain/kpi'
+import { fmtDateTime, fmtHours } from '../format'
 
 function fmtDuration(ms: number): string {
   const m = Math.round(ms / 60_000)
@@ -13,7 +13,7 @@ function fmtDuration(ms: number): string {
   return `${Math.floor(h / 24)} hari ${h % 24} j`
 }
 
-/** Detail task: riwayat assign PIC + perubahan status beserta durasinya, dan jam pengerjaan (In Progress). */
+/** Detail task: riwayat assign PIC + perubahan status beserta durasinya, dan jam pengerjaan. */
 export function TaskTimeline({ item }: { item: WorkItem }) {
   const [now] = useState(() => new Date())
   const data = useLiveQuery(
@@ -25,8 +25,8 @@ export function TaskTimeline({ item }: { item: WorkItem }) {
   )
   if (!data) return <p className="text-xs text-muted">Memuat…</p>
 
-  const catOf = makeCatOf(data.mappings)
-  const isWork = (s: string) => catOf(item.projectId, s) === 'in_progress'
+  const counts = makeIsWork(data.mappings)
+  const isWork = (s: string) => counts(item.projectId, s)
   const hist = data.hist
   const estimated = hist.some((h) => h.source === 'observed')
 
@@ -45,7 +45,8 @@ export function TaskTimeline({ item }: { item: WorkItem }) {
   return (
     <div className="space-y-2 py-1 text-xs">
       <p>
-        Jam pengerjaan (In Progress): <strong className="tabular-nums">{fmtNumber(workHours(hist, isWork, now))} jam</strong>
+        Jam pengerjaan: <strong className="tabular-nums">{fmtHours(workHours(hist, isWork, now, item))}</strong>
+        <span className="ml-1 text-muted">(dihitung selama task di-assign ke PIC)</span>
         {estimated && <span className="ml-1 text-warn">(sebagian waktu perkiraan dari sinkronisasi)</span>}
       </p>
       {rows.length ? (

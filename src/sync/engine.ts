@@ -309,7 +309,7 @@ export async function ensureStatusMappings(db: KpiDb, projectId: string, statuse
     const e = existing[i]
     // Saran yang belum pernah diubah pengguna boleh diperbarui bila aturan saran berubah.
     if (!e || (e.isSuggested && e.category === 'unmapped' && suggestStatusCategory(s) !== 'unmapped')) {
-      fresh.push({ id: ids[i], projectId, githubStatusName: s, category: suggestStatusCategory(s), isSuggested: true })
+      fresh.push({ ...e, id: ids[i], projectId, githubStatusName: s, category: suggestStatusCategory(s), isSuggested: true })
     }
   })
   if (fresh.length) await db.statusMappings.bulkPut(fresh)

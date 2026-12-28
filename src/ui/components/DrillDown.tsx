@@ -56,7 +56,7 @@ export function DrillDown({ kpi, onClose }: { kpi: KpiValue | null; onClose: () 
               </button>
             </div>
           </header>
-          <div className="overflow-auto p-2">{items ? <ItemTable items={items} showMissing /> : <p className="p-6 text-sm text-muted">Memuat…</p>}</div>
+          <div className="overflow-auto p-2">{items ? <ItemTable items={items} /> : <p className="p-6 text-sm text-muted">Memuat…</p>}</div>
         </div>
       )}
     </dialog>

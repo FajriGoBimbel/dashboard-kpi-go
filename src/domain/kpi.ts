@@ -11,7 +11,7 @@ import type {
 } from '../db/types'
 import { addMonths, monthEnd, monthsBetween } from './period'
 import { round2 } from './storyPoint'
-import { suggestStatusCategory } from './statusMapping'
+import { countsWork, mappingId, marksFinished, suggestStatusCategory } from './statusMapping'
 import { addDaysStr, dayStartIso, diffDaysStr, hoursBetween, localDate } from './time'
 
 /** KPI Engine: fungsi murni, tanpa akses DB/UI (PRD §3.4, §3.8). */
@@ -77,6 +77,8 @@ export interface KpiValue {
   estimated?: number
   /** Item SP incomplete/unmapped yang tidak ikut dihitung. */
   spIncomplete?: number
+  /** Total jam pengerjaan item penyusun (kartu Total Task); tiap task sekali walau PIC lebih dari satu. */
+  workHours?: number
   note?: string
   target?: { value: number; comparator: 'gte' | 'lte'; met: boolean }
 }
@@ -130,12 +132,28 @@ export interface ItemDerived {
   category: StatusCategory
   doneAt: string | null
   doneEstimated: boolean
+  /** Naik prod: status berubah ke kategori Done (cadangan: tanggal issue ditutup). */
+  prodAt: string | null
+  /** PIC selesai mengerjakan: masuk status "tanda selesai" pada putaran terakhir, atau `prodAt` bila tidak pernah. */
+  finishedAt: string | null
   /** Waktu status berubah ke kategori Rejected (hanya untuk task rejected). */
   rejectedAt: string | null
   startedAt: string | null
   startedEstimated: boolean
-  /** Jam pengerjaan (durasi status In Progress). */
+  /** Jam pengerjaan task selama ada PIC. */
   workHours: number
+  /** Jam pengerjaan per assignee (id anggota), hanya selama task di-assign ke anggota itu. */
+  workHoursBy: Map<string, number>
+}
+
+/**
+ * Selisih hari terhadap Target Date (positif = lewat): tanggal naik prod, atau `today` bila belum.
+ * Sengaja bukan `finishedAt`: PIC tetap bertanggung jawab sampai task-nya naik prod.
+ * Null bila tanpa target atau Rejected.
+ */
+export function targetGap(it: WorkItem, d: Pick<ItemDerived, 'category' | 'prodAt'>, today: string, tz: string): { days: number; done: boolean } | null {
+  if (!it.dueDate || d.category === 'rejected') return null
+  return { days: diffDaysStr(it.dueDate, d.prodAt ? localDate(d.prodAt, tz) : today), done: !!d.prodAt }
 }
 
 export function makeCatOf(mappings: StatusMapping[]) {
@@ -148,22 +166,55 @@ export function makeCatOf(mappings: StatusMapping[]) {
   }
 }
 
+/** Penentu status yang dihitung sebagai jam pengerjaan, sesuai switch di pemetaan status. */
+export function makeIsWork(mappings: StatusMapping[]) {
+  const work = new Set(mappings.filter(countsWork).map((m) => m.id))
+  return (projectId: string, status: string) => work.has(mappingId(projectId, status))
+}
+
+/** Rentang waktu (ms) task dipegang `login`, atau PIC mana pun bila `login` kosong. */
+function assignedRanges(it: Pick<WorkItem, 'assignEvents' | 'assigneeIds'>, login?: string): [number, number][] {
+  const events = (it.assignEvents ?? []).filter((e) => !login || e.login === login)
+  // Tanpa riwayat assign (draft/data lama) waktu assign tidak diketahui: hitung penuh, kecuali memang belum pernah di-assign.
+  if (!events.length) return it.assignEvents && !it.assigneeIds.length ? [] : [[-Infinity, Infinity]]
+  // Event pertama "unassigned" berarti PIC sudah memegang task sejak awal.
+  const holders = new Set(events.filter((e, i) => e.kind === 'unassigned' && events.findIndex((x) => x.login === e.login) === i).map((e) => e.login))
+  const ranges: [number, number][] = []
+  let from = -Infinity
+  for (const e of events) {
+    const held = holders.size > 0
+    const at = new Date(e.at).getTime()
+    if (e.kind === 'assigned') holders.add(e.login)
+    else holders.delete(e.login)
+    if (!held && holders.size) from = at
+    if (held && !holders.size) ranges.push([from, at])
+  }
+  if (holders.size) ranges.push([from, Infinity])
+  return ranges
+}
+
 /**
- * Jam pengerjaan: total durasi (jam kalender) item berada di status berkategori In Progress.
- * `hist` urut waktu; status terakhir yang masih In Progress dihitung sampai `now`.
+ * Jam pengerjaan: total durasi (jam kalender) item berada di status yang dihitung (`isWork`)
+ * selama task di-assign (ke `login`, atau ke PIC mana pun bila kosong).
+ * `hist` urut waktu; bila status terakhir masih dihitung, durasinya sampai `now`.
  */
-export function workHours(hist: Pick<StatusHistory, 'toStatus' | 'changedAt'>[], isWork: (status: string) => boolean, now: Date): number {
+export function workHours(hist: Pick<StatusHistory, 'toStatus' | 'changedAt'>[], isWork: (status: string) => boolean, now: Date, it: Pick<WorkItem, 'assignEvents' | 'assigneeIds'>, login?: string): number {
+  const ranges = assignedRanges(it, login)
   let ms = 0
   hist.forEach((h, i) => {
     if (!isWork(h.toStatus)) return
     const end = i + 1 < hist.length ? new Date(hist[i + 1].changedAt).getTime() : now.getTime()
-    ms += Math.max(0, end - new Date(h.changedAt).getTime())
+    const start = new Date(h.changedAt).getTime()
+    for (const [a, b] of ranges) ms += Math.max(0, Math.min(end, b) - Math.max(start, a))
   })
   return round2(ms / 3_600_000)
 }
 
 export function buildContext(data: KpiData, now: Date = new Date()) {
   const catOf = makeCatOf(data.mappings)
+  const isWork = makeIsWork(data.mappings)
+  const finishIds = new Set(data.mappings.filter(marksFinished).map((m) => m.id))
+  const loginOf = new Map(data.members.map((m) => [m.id, m.login]))
 
   const historyByItem = new Map<string, StatusHistory[]>()
   for (const h of data.history) {
@@ -200,6 +251,19 @@ export function buildContext(data: KpiData, now: Date = new Date()) {
       }
     }
 
+    let prod: StatusHistory | null = null
+    let finishedAt: string | null = null
+    for (const h of hist) {
+      const c = catOf(it.projectId, h.toStatus)
+      prod = c === 'done' ? (prod ?? h) : null
+      if (finishIds.has(mappingId(it.projectId, h.toStatus))) finishedAt ??= h.changedAt
+      // Dikembalikan untuk dikerjakan lagi: tanda selesai sebelumnya batal.
+      else if (c === 'backlog' || c === 'in_progress') finishedAt = null
+    }
+    // Transisi `observed` hanya perkiraan waktu sync, jadi tanggal tutup issue (doneAt) lebih akurat.
+    const prodAt = category === 'done' ? (prod?.source === 'github_event' ? prod.changedAt : doneAt) : null
+    finishedAt ??= prodAt
+
     let rejectedAt: string | null = null
     if (category === 'rejected') {
       for (let i = hist.length - 1; i >= 0 && !rejectedAt; i--) if (catOf(it.projectId, hist[i].toStatus) === 'rejected') rejectedAt = hist[i].changedAt
@@ -216,8 +280,9 @@ export function buildContext(data: KpiData, now: Date = new Date()) {
         break
       }
     }
-    const hours = workHours(hist, (st) => catOf(it.projectId, st) === 'in_progress', now)
-    derived.set(it.id, { category, doneAt, doneEstimated, rejectedAt, startedAt, startedEstimated, workHours: hours })
+    const hoursOf = (login?: string) => workHours(hist, (st) => isWork(it.projectId, st), now, it, login)
+    const workHoursBy = new Map(it.assigneeIds.map((a) => [a, hoursOf(loginOf.get(a))]))
+    derived.set(it.id, { category, doneAt, doneEstimated, prodAt, finishedAt, rejectedAt, startedAt, startedEstimated, workHours: hoursOf(), workHoursBy })
   }
 
   const unmappedStatuses = new Set<string>()
@@ -323,6 +388,7 @@ export function computePeriodKpis(items: WorkItem[], data: KpiData, ctx: KpiCont
   const totalTasks = base('total_tasks', 'items')
   totalTasks.value = tasks.length
   totalTasks.itemIds = tasks.map((it) => it.id)
+  totalTasks.workHours = round2(tasks.reduce((a, it) => a + ctx.derived.get(it.id)!.workHours, 0))
   totalTasks.note = `${done.length} Done · ${tasks.length - done.length} belum Done`
   const noPeriod = items.filter((it) => !it.periodMonth && ctx.monthProjects.has(it.projectId)).length
   if (noPeriod) totalTasks.note += ` · ${noPeriod} task tanpa Month/Years tidak masuk periode mana pun`
@@ -515,6 +581,7 @@ export interface TrendPoint {
   /** Semua task pada bulan itu (semua status kecuali Rejected). */
   tasks: number
   bugs: number
+  workHours: number
 }
 
 /** Tren bulanan menurut periode task (Month/Years); minimal 6 bulan terakhir agar ada konteks. */
@@ -522,13 +589,14 @@ export function trendSeries(items: WorkItem[], ctx: KpiContext, f: Filters, tz: 
   const toM = f.to.slice(0, 7)
   const fromM = f.from.slice(0, 7) < addMonths(toM, -5) ? f.from.slice(0, 7) : addMonths(toM, -5)
   const buckets = new Map<string, TrendPoint>()
-  for (let m = fromM; m <= toM; m = addMonths(m, 1)) buckets.set(m, { bucket: m, label: m, spDone: 0, throughput: 0, tasks: 0, bugs: 0 })
+  for (let m = fromM; m <= toM; m = addMonths(m, 1)) buckets.set(m, { bucket: m, label: m, spDone: 0, throughput: 0, tasks: 0, bugs: 0, workHours: 0 })
   for (const it of items) {
     const d = ctx.derived.get(it.id)!
     const p = buckets.get(taskMonth(it, ctx, tz) ?? '')
     if (!p) continue
     p.tasks++
     if (it.taskCategory === 'bug') p.bugs++
+    p.workHours = round2(p.workHours + ctx.derived.get(it.id)!.workHours)
     if (d.category !== 'done') continue
     p.throughput++
     if (it.spStatus === 'complete' && it.storyPoints !== null) p.spDone = round2(p.spDone + it.storyPoints)
@@ -606,12 +674,12 @@ export interface MemberContribution {
   tasks: number
   wip: number
   reviews: number
-  /** Total jam pengerjaan (In Progress) task periode yang di-assign ke anggota. */
+  /** Total jam pengerjaan task periode yang di-assign ke anggota. */
   workHours: number
   spIncomplete: number
   /** Task selesai yang punya Target Date. */
   doneWithDue: number
-  /** Task selesai paling lambat pada Target Date. */
+  /** Task yang naik prod paling lambat pada Target Date. */
   doneOnTime: number
   /** Task periode yang belum Done dan sudah lewat Target Date. */
   overdueOpen: number
@@ -644,23 +712,24 @@ export function memberContributions(
   const include = (id: string) => (!team || team.has(id)) && (!picked || picked.has(id))
   for (const it of items) {
     const d = ctx.derived.get(it.id)!
+    const gap = targetGap(it, d, today, tz)
     for (const a of it.assigneeIds) {
       if (!include(a)) continue
       if (d.category === 'in_progress' || d.category === 'in_review') row(a).wip++
       if (!inPeriod(it, ctx, r)) continue
       row(a).tasks++
-      // shortcut: jam task dihitung penuh ke tiap assignee saat ini, bukan per periode assign masing-masing.
-      row(a).workHours = round2(row(a).workHours + d.workHours)
+      // shortcut: hanya assignee saat ini; PIC lama yang sudah di-unassign tidak mendapat jam, ubah bila handover perlu dihitung.
+      row(a).workHours = round2(row(a).workHours + d.workHoursBy.get(a)!)
       if (d.category === 'done') {
         const x = row(a)
         x.itemsDone++
         if (it.spStatus === 'complete' && it.storyPoints !== null) x.spDone = round2(x.spDone + it.storyPoints)
         else x.spIncomplete++
-        if (it.dueDate && d.doneAt) {
+        if (gap) {
           x.doneWithDue++
-          if (localDate(d.doneAt, tz) <= it.dueDate) x.doneOnTime++
+          if (gap.days <= 0) x.doneOnTime++
         }
-      } else if (it.dueDate && it.dueDate < today) {
+      } else if (gap && gap.days > 0) {
         const x = row(a)
         x.overdueOpen++
         x.overdueOpenIds.push(it.id)
@@ -799,7 +868,10 @@ export function computeKpis(data: KpiData, f: Filters, tz: string, now: Date = n
 
   // Overdue rate (snapshot)
   const withDue = items.filter((it) => it.dueDate)
-  const overdue = withDue.filter((it) => ctx.derived.get(it.id)!.category !== 'done' && it.dueDate! < today)
+  const overdue = withDue.filter((it) => {
+    const d = ctx.derived.get(it.id)!
+    return d.category !== 'done' && (targetGap(it, d, today, tz)?.days ?? 0) > 0
+  })
   const od = base('overdue_rate', 'percent')
   od.value = ratio(overdue.length, withDue.length)
   od.itemIds = overdue.map((it) => it.id)

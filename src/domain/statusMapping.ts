@@ -1,4 +1,4 @@
-import type { StatusCategory } from '../db/types'
+import type { StatusCategory, StatusMapping } from '../db/types'
 
 export const STATUS_CATEGORIES: { key: StatusCategory; label: string }[] = [
   { key: 'backlog', label: 'Backlog' },
@@ -20,5 +20,11 @@ export function suggestStatusCategory(name: string): StatusCategory {
   if (has('todo', 'to do', 'backlog', 'ready', 'new', 'open', 'triage', 'icebox', 'planned', 'antri')) return 'backlog'
   return 'unmapped'
 }
+
+/** Apakah durasi status ini dihitung sebagai jam pengerjaan. */
+export const countsWork = (m: StatusMapping) => m.countsWork ?? m.category === 'in_progress'
+
+/** Apakah masuk ke status ini menandakan PIC selesai mengerjakan. */
+export const marksFinished = (m: StatusMapping) => m.marksFinished ?? m.category === 'in_review'
 
 export const mappingId = (projectId: string, status: string) => `${projectId}:${status}`
