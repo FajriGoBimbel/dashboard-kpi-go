@@ -40,10 +40,11 @@ const SPARK: Partial<Record<KpiKey, (p: TrendPoint) => number>> = {
   throughput: (p) => p.throughput,
 }
 
-export function OverviewPage() {
+/** `noBonus`: halaman pembanding, semua SP dari master saja. */
+export function OverviewPage({ noBonus }: { noBonus?: boolean }) {
   const { filters, search, update } = useFilters()
   const count = useItemCount()
-  const { result, loading, error } = useKpis(filters)
+  const { result, loading, error } = useKpis({ ...filters, noBonus })
   const [open, setOpen] = useState<KpiValue | null>(null)
   const [memberId, setMemberId] = useState<string | null>(null)
   const tasksRef = useRef<HTMLElement>(null)
@@ -66,8 +67,8 @@ export function OverviewPage() {
   return (
     <>
       <PageHeader
-        title="Overview KPI Tim"
-        subtitle={`${period}${result ? `, dibandingkan dengan ${label(result.previousRange.from, result.previousRange.to)}` : ''}`}
+        title={noBonus ? 'Overview KPI Tim Non Bonus' : 'Overview KPI Tim'}
+        subtitle={`${period}${result ? `, dibandingkan dengan ${label(result.previousRange.from, result.previousRange.to)}` : ''}${noBonus ? '. SP dari master saja, tanpa bonus.' : ''}`}
         actions={
           <>
             <button className="btn" onClick={() => window.print()}>
@@ -171,7 +172,7 @@ export function OverviewPage() {
           )}
         </div>
       )}
-      <DrillDown kpi={open} onClose={() => setOpen(null)} />
+      <DrillDown kpi={open} noBonus={noBonus} onClose={() => setOpen(null)} />
     </>
   )
 }

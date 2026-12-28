@@ -3,18 +3,20 @@ import { useEffect, useRef } from 'react'
 import { db } from '../../db/db'
 import type { WorkItem } from '../../db/types'
 import { KPI_META, type KpiValue } from '../../domain/kpi'
+import { withoutBonus } from '../../domain/storyPoint'
 import { downloadCsv, itemsToCsv } from '../../lib/csv'
 import { fmtKpi } from '../format'
 import { ItemTable } from './ItemTable'
 
 /** Drill-down dari angka KPI ke item penyusun (FR-08). */
-export function DrillDown({ kpi, onClose }: { kpi: KpiValue | null; onClose: () => void }) {
+export function DrillDown({ kpi, noBonus, onClose }: { kpi: KpiValue | null; noBonus?: boolean; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   const ids = kpi?.itemIds ?? []
-  const items = useLiveQuery(
+  const loaded = useLiveQuery(
     async () => (ids.length ? (await db.workItems.bulkGet(ids)).filter((x): x is WorkItem => !!x) : []),
     [ids.join(',')],
   )
+  const items = noBonus ? loaded?.map(withoutBonus) : loaded
 
   useEffect(() => {
     const d = ref.current

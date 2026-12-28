@@ -1,8 +1,8 @@
 import type { MemberContribution } from './kpi'
 
-/** Bintang: 2 peringkat teratas poin tertinggi, dengan minimal 145 SP selesai pada periode. */
+/** Bintang: 2 peringkat teratas poin tertinggi, dengan minimal 60 SP selesai pada periode. */
 export const STAR_SLOTS = 2
-export const STAR_MIN_SP = 145
+export const STAR_MIN_SP = 60
 
 export interface LeaderRow extends MemberContribution {
   rank: number

@@ -37,6 +37,7 @@ export default function App() {
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<OverviewPage />} />
+        <Route path="overview-non-bonus" element={<OverviewPage key="non-bonus" noBonus />} />
         <Route path="sprint" element={<SprintPage />} />
         <Route path="kontribusi" element={<MembersPage />} />
         <Route path="dsm" element={<DsmPage />} />

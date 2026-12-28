@@ -10,7 +10,7 @@ import type {
   WorkItem,
 } from '../db/types'
 import { addMonths, monthEnd, monthsBetween } from './period'
-import { round2 } from './storyPoint'
+import { round2, withoutBonus } from './storyPoint'
 import { countsWork, mappingId, marksFinished, suggestStatusCategory } from './statusMapping'
 import { addDaysStr, dayStartIso, diffDaysStr, hoursBetween, localDate, workingMs } from './time'
 
@@ -38,6 +38,8 @@ export interface Filters {
   statuses: string[]
   from: string // YYYY-MM-DD inklusif
   to: string // YYYY-MM-DD inklusif
+  /** SP dihitung dari master saja, tanpa bonus. */
+  noBonus?: boolean
 }
 
 export interface Stats {
@@ -781,6 +783,7 @@ function evalTarget(v: KpiValue, data: KpiData, teamId: string | null, f: Filter
 
 export function computeKpis(data: KpiData, f: Filters, tz: string, now: Date = new Date()): KpiResult {
   const t0 = performance.now()
+  if (f.noBonus) data = { ...data, items: data.items.map(withoutBonus) }
   const today = localDate(now, tz)
   const ctx = buildContext(data, now, tz)
   const r = toRange(f.from, f.to, tz)
