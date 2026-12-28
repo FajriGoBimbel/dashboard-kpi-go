@@ -29,7 +29,7 @@ export function DataQualityPage() {
     <>
       <PageHeader
         title="Perlu dilengkapi"
-        subtitle="Item dengan kategori, level, atau ESTIMASI (Hours) kosong/tidak dikenal. SP item ini tidak dihitung sampai dilengkapi di GitHub Projects."
+        subtitle="Item dengan kategori atau level kosong/tidak dikenal, atau Bonus tidak valid. SP item ini tidak dihitung sampai dilengkapi di GitHub Projects."
         actions={
           <button className="btn" disabled={!items?.length} onClick={() => items && downloadCsv('perlu-dilengkapi.csv', itemsToCsv(items))}>
             Ekspor CSV

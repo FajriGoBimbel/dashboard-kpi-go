@@ -51,6 +51,15 @@ export const PROJECT_META_QUERY = /* GraphQL */ `
 
 const USER = 'id login name avatarUrl'
 const FIELD_NAME = 'field { ... on ProjectV2FieldCommon { name } }'
+// Riwayat assign + perubahan Status project (untuk jam pengerjaan & detail task).
+const EVENTS = `events: timelineItems(first: 100, itemTypes: [ASSIGNED_EVENT, UNASSIGNED_EVENT, PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]) {
+  nodes {
+    __typename
+    ... on AssignedEvent { createdAt actor { login } assignee { ... on User { login } } }
+    ... on UnassignedEvent { createdAt actor { login } assignee { ... on User { login } } }
+    ... on ProjectV2ItemStatusChangedEvent { createdAt actor { login } previousStatus status project { id } }
+  }
+}`
 
 export const PROJECT_ITEMS_QUERY = /* GraphQL */ `
   query ProjectItems($projectId: ID!, $after: String, $pageSize: Int!) {
@@ -82,6 +91,7 @@ export const PROJECT_ITEMS_QUERY = /* GraphQL */ `
                 assignees(first: 10) { nodes { ${USER} } }
                 labels(first: 20) { nodes { name } }
                 timelineItems(itemTypes: [REOPENED_EVENT]) { totalCount }
+                ${EVENTS}
               }
               ... on PullRequest {
                 id number title url state isDraft createdAt updatedAt closedAt mergedAt
@@ -97,6 +107,7 @@ export const PROJECT_ITEMS_QUERY = /* GraphQL */ `
                   nodes { ... on ReadyForReviewEvent { createdAt } }
                 }
                 reopenEvents: timelineItems(itemTypes: [REOPENED_EVENT]) { totalCount }
+                ${EVENTS}
               }
             }
           }
@@ -158,6 +169,16 @@ export interface GhFieldValue {
   field?: { name?: string } | null
 }
 
+export interface GhTimelineEvent {
+  __typename: string
+  createdAt?: string
+  actor?: { login: string } | null
+  assignee?: { login?: string } | null
+  previousStatus?: string
+  status?: string
+  project?: { id: string } | null
+}
+
 export interface GhContent {
   __typename: 'DraftIssue' | 'Issue' | 'PullRequest'
   id: string
@@ -175,6 +196,7 @@ export interface GhContent {
   timelineItems?: { totalCount: number }
   reopenEvents?: { totalCount: number }
   readyEvents?: { nodes: ({ createdAt?: string } | null)[] }
+  events?: { nodes: (GhTimelineEvent | null)[] }
   reviews?: {
     nodes: ({
       id: string

@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { AppConfig } from '../src/config/env'
 import { createDb, type KpiDb } from '../src/db/db'
+import { workHours } from '../src/domain/kpi'
 import { recomputeAllStoryPoints, runSync } from '../src/sync/engine'
 import type { GhProjectItem } from '../src/sync/queries'
 
@@ -9,18 +10,19 @@ const config: AppConfig = {
   org: 'acme',
   projectNumbers: [1],
   pollIntervalMinutes: 10,
-  fields: { status: 'Status', category: 'Kategori', level: 'Level', estimateHours: 'ESTIMASI (Hours)', dueDate: 'Due Date', month: 'Month', year: 'Years' },
+  fields: { status: 'Status', category: 'Kategori', level: 'Level', estimateHours: 'ESTIMASI (Hours)', bonus: 'Bonus', bonusReason: 'Alasan Bonus', dueDate: 'Due Date', month: 'Month', year: 'Years' },
   timezone: 'Asia/Jakarta',
 }
 
 const rate = { cost: 1, limit: 5000, remaining: 4999, resetAt: '2026-11-20T06:00:00Z' }
 
-function ghItem(id: string, fields: { status?: string; cat?: string; level?: string; hours?: number }, updatedAt = '2026-11-10T00:00:00Z'): GhProjectItem {
+function ghItem(id: string, fields: { status?: string; cat?: string; level?: string; bonus?: number; reason?: string }, updatedAt = '2026-11-10T00:00:00Z'): GhProjectItem {
   const fv = [
     fields.status && { __typename: 'ProjectV2ItemFieldSingleSelectValue', name: fields.status, field: { name: 'Status' } },
     fields.cat && { __typename: 'ProjectV2ItemFieldSingleSelectValue', name: fields.cat, field: { name: 'Kategori' } },
     fields.level && { __typename: 'ProjectV2ItemFieldSingleSelectValue', name: fields.level, field: { name: 'Level' } },
-    fields.hours !== undefined && { __typename: 'ProjectV2ItemFieldNumberValue', number: fields.hours, field: { name: 'ESTIMASI (Hours)' } },
+    fields.bonus !== undefined && { __typename: 'ProjectV2ItemFieldNumberValue', number: fields.bonus, field: { name: 'Bonus' } },
+    fields.reason && { __typename: 'ProjectV2ItemFieldTextValue', text: fields.reason, field: { name: 'Alasan Bonus' } },
   ].filter(Boolean)
   return {
     id,
@@ -110,7 +112,7 @@ const opts = (fetchImpl: typeof fetch) => ({ fetchImpl, sleep: async () => {}, n
 describe('Sync engine', () => {
   it('backfill: menyimpan item, menghitung SP, membuat mapping status dengan saran', async () => {
     const { fetchImpl, calls } = mockFetch({
-      pages: [[ghItem('A1', { status: 'Done', cat: '🐞 Bug', level: 'S', hours: 1 }), ghItem('B2', { status: 'In Progress', cat: 'Enhance', level: 'Medium' })], [ghItem('C3', { status: 'Todo', cat: 'Dokumentasi', level: 'Simple', hours: 2 })]],
+      pages: [[ghItem('A1', { status: 'Done', cat: '🐞 Bug', level: 'S', bonus: 1, reason: 'lembur' }), ghItem('B2', { status: 'In Progress', cat: 'Enhance' })], [ghItem('C3', { status: 'Todo', cat: 'Dokumentasi', level: 'Simple', bonus: 2 })]],
     })
     const r = await runSync(db, config, opts(fetchImpl))
     expect(r).toMatchObject({ ok: true, itemsProcessed: 3 })
@@ -118,7 +120,7 @@ describe('Sync engine', () => {
     expect(calls.every((c) => c.url === '/api/github/graphql' && c.auth === null && c.client === '1')).toBe(true)
 
     const a = await db.workItems.get('A1')
-    expect(a).toMatchObject({ storyPoints: 2, spStatus: 'complete', taskCategory: 'bug', level: 'simple', state: 'closed', assigneeIds: ['U1'] })
+    expect(a).toMatchObject({ storyPoints: 2, bonus: 1, bonusReason: 'lembur', spStatus: 'complete', taskCategory: 'bug', level: 'simple', state: 'closed', assigneeIds: ['U1'] })
     expect(a?.title).toContain('<img') // disimpan mentah, dirender sebagai teks oleh React
     expect((await db.workItems.get('B2'))?.spStatus).toBe('incomplete')
     expect((await db.workItems.get('C3'))?.spStatus).toBe('unmapped')
@@ -135,8 +137,8 @@ describe('Sync engine', () => {
   })
 
   it('inkremental: idempoten, mencatat transisi status observed, soft delete item yang hilang', async () => {
-    await runSync(db, config, opts(mockFetch({ pages: [[ghItem('A1', { status: 'Todo', cat: 'Bug', level: 'S', hours: 1 }), ghItem('B2', { status: 'Todo' })]] }).fetchImpl))
-    await runSync(db, config, opts(mockFetch({ pages: [[ghItem('A1', { status: 'In Progress', cat: 'Bug', level: 'S', hours: 3 }, '2026-11-15T00:00:00Z')]] }).fetchImpl))
+    await runSync(db, config, opts(mockFetch({ pages: [[ghItem('A1', { status: 'Todo', cat: 'Bug', level: 'S', bonus: 1 }), ghItem('B2', { status: 'Todo' })]] }).fetchImpl))
+    await runSync(db, config, opts(mockFetch({ pages: [[ghItem('A1', { status: 'In Progress', cat: 'Bug', level: 'S', bonus: 3 }, '2026-11-15T00:00:00Z')]] }).fetchImpl))
 
     expect(await db.workItems.count()).toBe(2)
     expect((await db.workItems.get('A1'))?.storyPoints).toBe(4)
@@ -147,6 +149,30 @@ describe('Sync engine', () => {
       ['Todo', 'In Progress', '2026-11-15T00:00:00Z', 'observed'],
     ])
     expect((await db.syncRuns.toArray()).map((r) => r.runType)).toEqual(['backfill', 'incremental'])
+  })
+
+  it('event timeline GitHub: riwayat status akurat (project ini saja) + riwayat assign', async () => {
+    await runSync(db, config, opts(mockFetch({ pages: [[ghItem('A1', { status: 'Todo' })]] }).fetchImpl))
+    const it2 = ghItem('A1', { status: 'Ready To Review' }, '2026-11-12T00:00:00Z')
+    it2.content!.events = {
+      nodes: [
+        { __typename: 'AssignedEvent', createdAt: '2026-11-11T02:00:00Z', actor: { login: 'lead' }, assignee: { login: 'sari' } },
+        { __typename: 'ProjectV2ItemStatusChangedEvent', createdAt: '2026-11-11T02:01:00Z', actor: { login: 'sari' }, previousStatus: '', status: 'Todo', project: { id: 'PVT_1' } },
+        { __typename: 'ProjectV2ItemStatusChangedEvent', createdAt: '2026-11-11T03:00:00Z', actor: { login: 'sari' }, previousStatus: 'Todo', status: 'In Progress', project: { id: 'PVT_1' } },
+        { __typename: 'ProjectV2ItemStatusChangedEvent', createdAt: '2026-11-11T04:00:00Z', actor: { login: 'x' }, previousStatus: 'A', status: 'B', project: { id: 'PVT_OTHER' } },
+        { __typename: 'ProjectV2ItemStatusChangedEvent', createdAt: '2026-11-11T05:30:00Z', actor: { login: 'sari' }, previousStatus: 'In Progress', status: 'Ready To Review', project: { id: 'PVT_1' } },
+      ],
+    }
+    await runSync(db, config, opts(mockFetch({ pages: [[it2]] }).fetchImpl))
+
+    const h = await db.statusHistory.where('workItemId').equals('A1').sortBy('changedAt')
+    expect(h.map((x) => [x.fromStatus, x.toStatus, x.source])).toEqual([
+      [null, 'Todo', 'github_event'],
+      ['Todo', 'In Progress', 'github_event'],
+      ['In Progress', 'Ready To Review', 'github_event'],
+    ])
+    expect((await db.workItems.get('A1'))?.assignEvents).toEqual([{ kind: 'assigned', login: 'sari', at: '2026-11-11T02:00:00Z', actor: 'lead' }])
+    expect(workHours(h, (s) => s === 'In Progress', new Date('2026-12-01T00:00:00Z'))).toBe(2.5)
   })
 
   it('resumable: backfill terputus dilanjutkan dari cursor terakhir, tanpa soft delete keliru', async () => {
@@ -192,7 +218,7 @@ describe('Sync engine', () => {
   })
 
   it('master SP berubah -> SP seluruh item dihitung ulang', async () => {
-    await runSync(db, config, opts(mockFetch({ pages: [[ghItem('A1', { status: 'Done', cat: 'Bug', level: 'S', hours: 1 })]] }).fetchImpl))
+    await runSync(db, config, opts(mockFetch({ pages: [[ghItem('A1', { status: 'Done', cat: 'Bug', level: 'S', bonus: 1 })]] }).fetchImpl))
     await db.storyPointMaster.update('bug:simple', { points: 3 })
     expect(await recomputeAllStoryPoints(db)).toBe(1)
     expect((await db.workItems.get('A1'))?.storyPoints).toBe(4)

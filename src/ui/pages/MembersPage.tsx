@@ -16,8 +16,8 @@ export function MembersPage() {
     downloadCsv(
       `kontribusi-${filters.from}_${filters.to}.csv`,
       toCsv([
-        ['login', 'nama', 'aktif', 'task', 'sp_selesai', 'item_selesai', 'item_sp_belum_lengkap', 'wip', 'review'],
-        ...rows.map((r) => [r.login, r.name, r.isActive ? 'ya' : 'tidak', r.tasks, r.spDone, r.itemsDone, r.spIncomplete, r.wip, r.reviews]),
+        ['login', 'nama', 'aktif', 'task', 'sp_selesai', 'item_selesai', 'item_sp_belum_lengkap', 'wip', 'review', 'jam_pengerjaan'],
+        ...rows.map((r) => [r.login, r.name, r.isActive ? 'ya' : 'tidak', r.tasks, r.spDone, r.itemsDone, r.spIncomplete, r.wip, r.reviews, r.workHours]),
       ]),
     )
 
@@ -47,6 +47,7 @@ export function MembersPage() {
                   <th className="text-right">Task selesai</th>
                   {/* <th className="text-right">WIP saat ini</th> */}
                   <th className="text-right">Review PR</th>
+                  <th className="text-right" title="Total durasi task periode ini berada di status In Progress">Jam pengerjaan</th>
                 </tr>
               </thead>
               <tbody>
@@ -68,6 +69,7 @@ export function MembersPage() {
                     <td className="text-right tabular-nums">{r.itemsDone}</td>
                     {/* <td className="text-right tabular-nums">{r.wip}</td> */}
                     <td className="text-right tabular-nums">{r.reviews}</td>
+                    <td className="text-right tabular-nums">{fmtNumber(r.workHours)}</td>
                   </tr>
                 ))}
                 {!rows.length && (

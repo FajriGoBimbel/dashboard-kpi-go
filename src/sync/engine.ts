@@ -334,10 +334,14 @@ async function upsertPage(
     const prev = await db.workItems.bulkGet(mapped.map((m) => m.item.id))
     const history: StatusHistory[] = []
     const items: WorkItem[] = []
+    // Item dengan event status GitHub: riwayatnya diganti total dengan waktu transisi yang akurat.
+    const exact = mapped.filter((m) => m.statusEvents.length).map((m) => m.item.id)
+    if (exact.length) await db.statusHistory.where('workItemId').anyOf(exact).delete()
     mapped.forEach((m, i) => {
       const before = prev[i]
       const status = m.item.currentStatus
-      if (status && (!before || before.currentStatus !== status)) {
+      if (m.statusEvents.length) history.push(...m.statusEvents)
+      else if (status && (!before || before.currentStatus !== status)) {
         history.push({
           workItemId: m.item.id,
           fromStatus: before?.currentStatus ?? null,
@@ -375,9 +379,9 @@ export async function recomputeAllStoryPoints(db: KpiDb): Promise<number> {
     const all = await db.workItems.toArray()
     const updated: WorkItem[] = []
     for (const w of all) {
-      const sp = computeStoryPoints({ rawCategory: w.rawCategory, rawLevel: w.rawLevel, estimateHours: w.estimateHours }, master)
+      const sp = computeStoryPoints({ rawCategory: w.rawCategory, rawLevel: w.rawLevel, bonus: w.bonus }, master)
       if (sp.storyPoints !== w.storyPoints || sp.spStatus !== w.spStatus || sp.spMasterId !== w.spMasterId || sp.spBase !== w.spBase) {
-        updated.push({ ...w, ...sp, estimateHours: w.estimateHours })
+        updated.push({ ...w, ...sp })
       }
     }
     changed = updated.length
