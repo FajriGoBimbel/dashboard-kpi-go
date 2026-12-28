@@ -3,6 +3,7 @@ import type { StatusMapping, WorkItem } from '../src/db/types'
 import { buildContext, computeKpis, ratio, scopeItems, stats, targetGap, workHours, type Filters, type KpiData } from '../src/domain/kpi'
 import { periodMonthOf } from '../src/domain/period'
 import { suggestStatusCategory } from '../src/domain/statusMapping'
+import { workingMs } from '../src/domain/time'
 import { fmtHours } from '../src/ui/format'
 
 const TZ = 'Asia/Jakarta'
@@ -298,29 +299,29 @@ describe('Leaderboard & bintang', async () => {
     const rows = buildLeaderboard([m('c', { spDone: 5, itemsDone: 2, tasks: 2 }), m('a', { spDone: 50, itemsDone: 10, tasks: 12 }), m('b', { spDone: 40, itemsDone: 9, tasks: 9 }), m('d', { reviews: 3 })])
     expect(rows.map((r) => [r.login, r.rank])).toEqual([['a', 1], ['b', 2], ['c', 3]])
   })
-  it('bintang hanya 2 teratas dan minimal 145 SP', () => {
+  it('bintang hanya 2 teratas dan minimal 60 SP', () => {
     const rows = buildLeaderboard([
-      m('a', { spDone: 160.5, itemsDone: 20, tasks: 22 }),
-      m('b', { spDone: 145, itemsDone: 18, tasks: 20 }),
-      m('c', { spDone: 144.5, itemsDone: 30, tasks: 30, doneWithDue: 30, doneOnTime: 30 }),
+      m('a', { spDone: 75.5, itemsDone: 20, tasks: 22 }),
+      m('b', { spDone: 60, itemsDone: 18, tasks: 20 }),
+      m('c', { spDone: 59.5, itemsDone: 30, tasks: 30, doneWithDue: 30, doneOnTime: 30 }),
     ])
     const stars = starAwards(rows)
     expect(stars.map((s) => s.login)).toEqual(['a', 'b'])
-    expect(stars[0].reasons.join(' ')).toContain('Peringkat 1 poin tertinggi: 160,5 SP dari 20 task Production')
+    expect(stars[0].reasons.join(' ')).toContain('Peringkat 1 poin tertinggi: 75,5 SP dari 20 task Production')
     expect(stars[0].reasons.join(' ')).toContain('lebih 15,5 SP')
-    expect(stars[1].reasons.join(' ')).toContain('Tepat mencapai batas minimal 145 SP')
+    expect(stars[1].reasons.join(' ')).toContain('Tepat mencapai batas minimal 60 SP')
     expect(starCandidates(rows, stars)).toEqual([])
   })
-  it('peringkat 3 di atas 145 SP tidak mendapat bintang, kecuali seri penuh', () => {
+  it('peringkat 3 di atas 60 SP tidak mendapat bintang, kecuali seri penuh', () => {
     const rows = (c: object) => buildLeaderboard([m('a', { spDone: 200, itemsDone: 9, tasks: 9 }), m('b', { spDone: 180, itemsDone: 8, tasks: 8 }), m('c', { spDone: 180, itemsDone: 8, tasks: 8, ...c })])
     expect(starAwards(rows({ spDone: 170 })).map((s) => s.login)).toEqual(['a', 'b'])
     expect(starAwards(rows({})).map((s) => s.login)).toEqual(['a', 'b', 'c'])
   })
   it('slot kosong menampilkan kandidat terdekat', () => {
-    const rows = buildLeaderboard([m('a', { spDone: 154, itemsDone: 9, tasks: 9 }), m('b', { spDone: 105.5, itemsDone: 8, tasks: 8 }), m('c', { spDone: 70, itemsDone: 8, tasks: 8 })])
+    const rows = buildLeaderboard([m('a', { spDone: 69, itemsDone: 9, tasks: 9 }), m('b', { spDone: 20.5, itemsDone: 8, tasks: 8 }), m('c', { spDone: 15, itemsDone: 8, tasks: 8 })])
     const stars = starAwards(rows)
     expect(stars.map((s) => s.login)).toEqual(['a'])
-    expect(starCandidates(rows, stars)).toEqual([{ login: 'b', spDone: 105.5, missing: 39.5 }])
+    expect(starCandidates(rows, stars)).toEqual([{ login: 'b', spDone: 20.5, missing: 39.5 }])
     expect(starAwards(buildLeaderboard([m('a', { tasks: 3 })]))).toEqual([])
   })
 })
@@ -384,16 +385,16 @@ describe('Kartu Kategori Bug', () => {
 
 describe('Jam pengerjaan sesuai switch pemetaan status', () => {
   const history = [
-    ['Todo', '2026-11-03T00:00:00Z'],
-    ['In Progress', '2026-11-03T01:00:00Z'],
-    ['In Review', '2026-11-03T03:00:00Z'],
-    ['Done', '2026-11-03T07:00:00Z'],
+    ['Todo', '2026-11-03T02:00:00Z'],
+    ['In Progress', '2026-11-03T03:00:00Z'],
+    ['In Review', '2026-11-03T05:00:00Z'],
+    ['Done', '2026-11-03T09:00:00Z'],
   ].map(([toStatus, changedAt]) => ({ workItemId: 'a', fromStatus: null, toStatus, changedAt, source: 'github_event' as const }))
   const hours = (on: Record<string, boolean>) =>
-    buildContext(data([item('a', { currentStatus: 'Done' })], { history, mappings: mappings.map((m) => ({ ...m, countsWork: on[m.githubStatusName] })) })).derived.get('a')!.workHoursBy.get('u1')
+    buildContext(data([item('a', { currentStatus: 'Done' })], { history, mappings: mappings.map((m) => ({ ...m, countsWork: on[m.githubStatusName] })) }), NOW, TZ).derived.get('a')!.workHoursBy.get('u1')
 
   it('tanpa pengaturan: hanya kategori In Progress', () => expect(hours({})).toBe(2))
-  it('status lain bisa diaktifkan', () => expect(hours({ 'In Review': true })).toBe(6))
+  it('status lain bisa diaktifkan', () => expect(hours({ 'In Review': true })).toBe(5))
   it('In Progress bisa dimatikan', () => expect(hours({ 'In Progress': false })).toBe(0))
 
   it('total jam di kartu Total Task: tiap task sekali walau dua PIC, sama dengan titik tren', () => {
@@ -403,22 +404,27 @@ describe('Jam pengerjaan sesuai switch pemetaan status', () => {
     expect(r.trend.at(-1)).toMatchObject({ bucket: '2026-11', workHours: 2 })
   })
 
-  // Todo dihitung (00:00-01:00), In Progress (01:00-03:00), In Review (03:00-07:00).
+  // WIB, hari Selasa: Todo 09-10 (1 jam), In Progress 10-12 (2 jam), In Review 12-16 (3 jam, istirahat 12-13).
   const ev = (kind: 'assigned' | 'unassigned', login: string, time: string) => ({ kind, login, at: `2026-11-03T${time}:00Z`, actor: null })
   const held = (assignEvents: WorkItem['assignEvents'], login?: string, assigneeIds = ['u1']) =>
-    workHours(history, (s) => s !== 'Done', new Date('2026-11-10T00:00:00Z'), { assignEvents, assigneeIds }, login)
+    workHours(history, (s) => s !== 'Done', new Date('2026-11-10T00:00:00Z'), { assignEvents, assigneeIds }, TZ, login)
 
   it('mulai dihitung saat di-assign, bukan sejak Todo', () => {
-    expect(held([ev('assigned', 'a', '00:45')])).toBe(6.25)
-    expect(held([ev('assigned', 'a', '08:00')])).toBe(0)
+    expect(held([ev('assigned', 'a', '02:45')])).toBe(5.25)
+    expect(held([ev('assigned', 'a', '10:00')])).toBe(0)
   })
   it('pindah PIC: tiap PIC hanya jam selama memegang task', () => {
-    const events = [ev('assigned', 'a', '01:00'), ev('assigned', 'b', '02:00'), ev('unassigned', 'a', '03:00')]
-    expect([held(events, 'a'), held(events, 'b'), held(events)]).toEqual([2, 5, 6])
+    const events = [ev('assigned', 'a', '03:00'), ev('assigned', 'b', '04:00'), ev('unassigned', 'a', '05:00')]
+    expect([held(events, 'a'), held(events, 'b'), held(events)]).toEqual([2, 4, 4])
   })
-  it('jeda tanpa PIC tidak dihitung', () => expect(held([ev('unassigned', 'a', '01:00'), ev('assigned', 'a', '05:00')])).toBe(3))
+  it('total task hanya PIC saat ini; semua sudah di-unassign: 0', () => {
+    const events = [ev('assigned', 'calvin', '02:00'), ev('unassigned', 'calvin', '04:00'), ev('assigned', 'kemal', '04:30')]
+    expect(held(events)).toBe(3.5)
+    expect(held(events.slice(0, 2), undefined, [])).toBe(0)
+  })
+  it('jeda tanpa PIC tidak dihitung', () => expect(held([ev('unassigned', 'a', '03:00'), ev('assigned', 'a', '07:00')])).toBe(3))
   it('tanpa riwayat assign: penuh; belum pernah di-assign: 0', () => {
-    expect(held(undefined)).toBe(7)
+    expect(held(undefined)).toBe(6)
     expect(held([], undefined, [])).toBe(0)
   })
 })
@@ -448,7 +454,7 @@ describe('Selesai dikerjakan & naik prod', () => {
   /** Satu status per hari mulai 1 Nov; hasil = tanggal selesai dan naik prod. */
   const run = (...path: string[]) => {
     const history = path.map((toStatus, i) => ({ workItemId: 'a', fromStatus: null, toStatus, changedAt: `2026-11-0${i + 1}T03:00:00Z`, source: 'github_event' as const }))
-    const d = buildContext(data([item('a', { currentStatus: path.at(-1)!, closedAt: '2026-11-19T03:00:00Z' })], { history, mappings: maps }), NOW).derived.get('a')!
+    const d = buildContext(data([item('a', { currentStatus: path.at(-1)!, closedAt: '2026-11-19T03:00:00Z' })], { history, mappings: maps }), NOW, TZ).derived.get('a')!
     return [d.finishedAt, d.prodAt].map((x) => (x ? Number(x.slice(8, 10)) : null))
   }
   it.each([
@@ -463,7 +469,7 @@ describe('Selesai dikerjakan & naik prod', () => {
   ])('%j -> %j', (path, out) => expect(run(...path)).toEqual(out))
 
   it('tanpa event GitHub: naik prod dan selesai = tanggal issue ditutup', () => {
-    const d = buildContext(data([item('a', { currentStatus: 'Done', closedAt: '2026-11-05T03:00:00Z' })]), NOW).derived.get('a')!
+    const d = buildContext(data([item('a', { currentStatus: 'Done', closedAt: '2026-11-05T03:00:00Z' })]), NOW, TZ).derived.get('a')!
     expect([d.finishedAt, d.prodAt]).toEqual(['2026-11-05T03:00:00Z', '2026-11-05T03:00:00Z'])
   })
   it('Tepat waktu dan Lewat target memakai naik prod, bukan tanggal selesai', () => {
@@ -481,4 +487,39 @@ describe('Selesai dikerjakan & naik prod', () => {
     expect(r.members[0]).toMatchObject({ doneWithDue: 2, doneOnTime: 1, overdueOpenIds: ['wait'] })
     expect(r.kpis.overdue_rate.itemIds).toEqual(['wait'])
   })
+})
+
+describe('Jadwal kerja', () => {
+  /** Waktu WIB Desember 2026 (7 = Senin). */
+  const h = (from: string, to: string) => workingMs(...([from, to].map((x) => new Date(`2026-12-${x}:00+07:00`).getTime()) as [number, number]), TZ) / 3_600_000
+  it.each([
+    ['Senin penuh', '07T00:00', '08T00:00', 7],
+    ['Jumat istirahat 11.30-13.30', '11T00:00', '12T00:00', 6],
+    ['Jumat di jam istirahat', '11T11:30', '11T13:30', 0],
+    ['Sabtu sampai 16', '12T00:00', '13T00:00', 6],
+    ['Minggu', '13T00:00', '14T00:00', 0],
+    ['malam', '07T17:00', '08T09:00', 0],
+    ['seminggu', '07T00:00', '14T00:00', 40],
+    ['Desember', '01T00:00', '31T23:59', 181],
+    ['terbalik', '08T00:00', '07T00:00', 0],
+  ])('%s', (_, from, to, out) => expect(h(from, to)).toBe(out))
+  it('contoh task #6949: Todo + dua kali In Progress = 16 jam 6 mnt', () => {
+    expect(h('11T10:28', '11T14:47') + h('11T14:47', '14T09:18') + h('19T09:48', '21T09:04')).toBeCloseTo(16.1, 5)
+  })
+})
+
+it('noBonus: SP dari master saja, KPI lain sama', () => {
+  const done = { currentStatus: 'Done', closedAt: '2026-11-05T03:00:00Z' }
+  const items = [
+    item('a', { ...done, spBase: 4, bonus: 30, storyPoints: 34 }),
+    item('b', { ...done, spBase: 2, bonus: null, storyPoints: 2 }),
+    item('c', { ...done, spBase: null, storyPoints: null, spStatus: 'incomplete' }),
+  ]
+  const run = (noBonus: boolean) => computeKpis(data(items), { ...filters, noBonus }, TZ, NOW)
+  const [plain, base] = [run(false), run(true)]
+  expect([plain.kpis.total_sp_done.value, base.kpis.total_sp_done.value]).toEqual([36, 6])
+  expect(base.members[0]).toMatchObject({ spDone: 6, itemsDone: 3, spIncomplete: 1 })
+  expect(base.trend.at(-1)!.spDone).toBe(6)
+  expect(base.kpis.throughput.value).toBe(plain.kpis.throughput.value)
+  expect(items[0].storyPoints).toBe(34)
 })

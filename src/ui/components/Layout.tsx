@@ -15,6 +15,7 @@ const NAV: { title: string; items: NavItem[] }[] = [
     title: 'KPI tim',
     items: [
       { to: '/', label: 'Overview', icon: 'overview', end: true },
+      // { to: '/overview-non-bonus', label: 'Overview Non Bonus', icon: 'overview' },
       // { to: '/sprint', label: 'Sprint Report', icon: 'report' },
       { to: '/kontribusi', label: 'Kontribusi Anggota', icon: 'members' },
     ],

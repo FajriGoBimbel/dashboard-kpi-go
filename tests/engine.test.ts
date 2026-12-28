@@ -172,7 +172,7 @@ describe('Sync engine', () => {
       ['In Progress', 'Ready To Review', 'github_event'],
     ])
     expect((await db.workItems.get('A1'))?.assignEvents).toEqual([{ kind: 'assigned', login: 'sari', at: '2026-11-11T02:00:00Z', actor: 'lead' }])
-    expect(workHours(h, (s) => s === 'In Progress', new Date('2026-12-01T00:00:00Z'), (await db.workItems.get('A1'))!)).toBe(2.5)
+    expect(workHours(h, (s) => s === 'In Progress', new Date('2026-12-01T00:00:00Z'), (await db.workItems.get('A1'))!, 'Asia/Jakarta')).toBe(2) // 10.00-12.30 WIB, dipotong istirahat 12.00
   })
 
   it('resumable: backfill terputus dilanjutkan dari cursor terakhir, tanpa soft delete keliru', async () => {

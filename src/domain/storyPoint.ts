@@ -1,4 +1,4 @@
-import type { Level, SpStatus, StoryPointMaster } from '../db/types'
+import type { Level, SpStatus, StoryPointMaster, WorkItem } from '../db/types'
 
 export interface MasterCategoryDef {
   key: string
@@ -140,6 +140,9 @@ export function computeStoryPoints(input: SpInput, master: Map<string, StoryPoin
     spMissing: [],
   }
 }
+
+/** Item dengan SP dari master saja, untuk membandingkan KPI tanpa bonus. */
+export const withoutBonus = (it: WorkItem): WorkItem => ({ ...it, bonus: null, bonusReason: null, storyPoints: it.storyPoints === null ? null : it.spBase })
 
 export function masterMap(rows: StoryPointMaster[]): Map<string, StoryPointMaster> {
   return new Map(rows.map((r) => [r.id, r]))

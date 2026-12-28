@@ -47,7 +47,7 @@ export function MembersPage() {
                   <th className="text-right">Task selesai</th>
                   {/* <th className="text-right">WIP saat ini</th> */}
                   <th className="text-right">Review PR</th>
-                  <th className="text-right" title="Total durasi task periode ini berada di status yang dihitung sebagai jam pengerjaan (Pengaturan > Pemetaan status)">Jam pengerjaan</th>
+                  <th className="text-right" title="Total jam kerja (sesuai jadwal kerja) task periode ini berada di status yang dihitung sebagai jam pengerjaan (Pengaturan > Pemetaan status)">Jam pengerjaan</th>
                 </tr>
               </thead>
               <tbody>

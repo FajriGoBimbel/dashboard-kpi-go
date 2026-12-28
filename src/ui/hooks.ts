@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import { appTimezone } from '../config/env'
 import { db } from '../db/db'
 import type { Member, StoryPointMaster, WorkItem } from '../db/types'
 import { buildContext, type ItemDerived } from '../domain/kpi'
@@ -53,5 +54,5 @@ export function useDerived(items: WorkItem[], now: Date): Map<string, ItemDerive
     [ids.join(',')],
   )
   if (!data) return new Map()
-  return buildContext({ ...data, items, reviews: [], iterations: [], teams: [], targets: [], members: [] }, now).derived
+  return buildContext({ ...data, items, reviews: [], iterations: [], teams: [], targets: [], members: [] }, now, appTimezone).derived
 }

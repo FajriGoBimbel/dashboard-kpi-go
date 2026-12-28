@@ -69,7 +69,7 @@ export function ItemTable({ items, showMissing, empty = 'Tidak ada item.' }: Pro
             <th>Kategori</th>
             <th>Level</th>
             {/* <th className="text-right">Estimasi (jam)</th> */}
-            <th className="text-right" title="Total durasi task berada di status yang dihitung sebagai jam pengerjaan (Pengaturan > Pemetaan status)">Jam pengerjaan</th>
+            <th className="text-right" title="Total jam kerja (sesuai jadwal kerja) task berada di status yang dihitung sebagai jam pengerjaan (Pengaturan > Pemetaan status)">Jam pengerjaan</th>
             <th>SP (master + bonus)</th>
             <th>Alasan bonus</th>
             {showMissing && <th>Perlu dilengkapi</th>}

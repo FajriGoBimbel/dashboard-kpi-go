@@ -10,9 +10,9 @@ import type {
   WorkItem,
 } from '../db/types'
 import { addMonths, monthEnd, monthsBetween } from './period'
-import { round2 } from './storyPoint'
+import { round2, withoutBonus } from './storyPoint'
 import { countsWork, mappingId, marksFinished, suggestStatusCategory } from './statusMapping'
-import { addDaysStr, dayStartIso, diffDaysStr, hoursBetween, localDate } from './time'
+import { addDaysStr, dayStartIso, diffDaysStr, hoursBetween, localDate, workingMs } from './time'
 
 /** KPI Engine: fungsi murni, tanpa akses DB/UI (PRD §3.4, §3.8). */
 
@@ -38,6 +38,8 @@ export interface Filters {
   statuses: string[]
   from: string // YYYY-MM-DD inklusif
   to: string // YYYY-MM-DD inklusif
+  /** SP dihitung dari master saja, tanpa bonus. */
+  noBonus?: boolean
 }
 
 export interface Stats {
@@ -140,7 +142,7 @@ export interface ItemDerived {
   rejectedAt: string | null
   startedAt: string | null
   startedEstimated: boolean
-  /** Jam pengerjaan task selama ada PIC. */
+  /** Jam pengerjaan task selama dipegang PIC saat ini. */
   workHours: number
   /** Jam pengerjaan per assignee (id anggota), hanya selama task di-assign ke anggota itu. */
   workHoursBy: Map<string, number>
@@ -172,10 +174,12 @@ export function makeIsWork(mappings: StatusMapping[]) {
   return (projectId: string, status: string) => work.has(mappingId(projectId, status))
 }
 
-/** Rentang waktu (ms) task dipegang `login`, atau PIC mana pun bila `login` kosong. */
+/** Rentang waktu (ms) task dipegang `login`, atau PIC saat ini (event terakhirnya "assigned") bila `login` kosong. */
 function assignedRanges(it: Pick<WorkItem, 'assignEvents' | 'assigneeIds'>, login?: string): [number, number][] {
-  const events = (it.assignEvents ?? []).filter((e) => !login || e.login === login)
-  // Tanpa riwayat assign (draft/data lama) waktu assign tidak diketahui: hitung penuh, kecuali memang belum pernah di-assign.
+  const all = it.assignEvents ?? []
+  const lastKind = new Map(all.map((e) => [e.login, e.kind]))
+  const events = all.filter((e) => (login ? e.login === login : lastKind.get(e.login) === 'assigned'))
+  // Tanpa riwayat assign (draft/data lama) waktu assign tidak diketahui: hitung penuh, kecuali memang tidak ada PIC.
   if (!events.length) return it.assignEvents && !it.assigneeIds.length ? [] : [[-Infinity, Infinity]]
   // Event pertama "unassigned" berarti PIC sudah memegang task sejak awal.
   const holders = new Set(events.filter((e, i) => e.kind === 'unassigned' && events.findIndex((x) => x.login === e.login) === i).map((e) => e.login))
@@ -194,23 +198,23 @@ function assignedRanges(it: Pick<WorkItem, 'assignEvents' | 'assigneeIds'>, logi
 }
 
 /**
- * Jam pengerjaan: total durasi (jam kalender) item berada di status yang dihitung (`isWork`)
- * selama task di-assign (ke `login`, atau ke PIC mana pun bila kosong).
+ * Jam pengerjaan: total durasi di dalam jadwal kerja (`workingMs`) item berada di status yang dihitung (`isWork`)
+ * selama task di-assign (ke `login`, atau ke PIC saat ini bila kosong).
  * `hist` urut waktu; bila status terakhir masih dihitung, durasinya sampai `now`.
  */
-export function workHours(hist: Pick<StatusHistory, 'toStatus' | 'changedAt'>[], isWork: (status: string) => boolean, now: Date, it: Pick<WorkItem, 'assignEvents' | 'assigneeIds'>, login?: string): number {
+export function workHours(hist: Pick<StatusHistory, 'toStatus' | 'changedAt'>[], isWork: (status: string) => boolean, now: Date, it: Pick<WorkItem, 'assignEvents' | 'assigneeIds'>, tz: string, login?: string): number {
   const ranges = assignedRanges(it, login)
   let ms = 0
   hist.forEach((h, i) => {
     if (!isWork(h.toStatus)) return
     const end = i + 1 < hist.length ? new Date(hist[i + 1].changedAt).getTime() : now.getTime()
     const start = new Date(h.changedAt).getTime()
-    for (const [a, b] of ranges) ms += Math.max(0, Math.min(end, b) - Math.max(start, a))
+    for (const [a, b] of ranges) ms += workingMs(Math.max(start, a), Math.min(end, b), tz)
   })
   return round2(ms / 3_600_000)
 }
 
-export function buildContext(data: KpiData, now: Date = new Date()) {
+export function buildContext(data: KpiData, now: Date, tz: string) {
   const catOf = makeCatOf(data.mappings)
   const isWork = makeIsWork(data.mappings)
   const finishIds = new Set(data.mappings.filter(marksFinished).map((m) => m.id))
@@ -280,7 +284,7 @@ export function buildContext(data: KpiData, now: Date = new Date()) {
         break
       }
     }
-    const hoursOf = (login?: string) => workHours(hist, (st) => isWork(it.projectId, st), now, it, login)
+    const hoursOf = (login?: string) => workHours(hist, (st) => isWork(it.projectId, st), now, it, tz, login)
     const workHoursBy = new Map(it.assigneeIds.map((a) => [a, hoursOf(loginOf.get(a))]))
     derived.set(it.id, { category, doneAt, doneEstimated, prodAt, finishedAt, rejectedAt, startedAt, startedEstimated, workHours: hoursOf(), workHoursBy })
   }
@@ -779,8 +783,9 @@ function evalTarget(v: KpiValue, data: KpiData, teamId: string | null, f: Filter
 
 export function computeKpis(data: KpiData, f: Filters, tz: string, now: Date = new Date()): KpiResult {
   const t0 = performance.now()
+  if (f.noBonus) data = { ...data, items: data.items.map(withoutBonus) }
   const today = localDate(now, tz)
-  const ctx = buildContext(data, now)
+  const ctx = buildContext(data, now, tz)
   const r = toRange(f.from, f.to, tz)
   // Task Rejected dianggap selesai tapi tidak masuk perhitungan KPI mana pun.
   const isRejected = (it: WorkItem) => ctx.derived.get(it.id)?.category === 'rejected'
