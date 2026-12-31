@@ -90,8 +90,6 @@ export const PROJECT_ITEMS_QUERY = /* GraphQL */ `
                 id number title url state createdAt updatedAt closedAt
                 assignees(first: 10) { nodes { ${USER} } }
                 labels(first: 20) { nodes { name } }
-                timelineItems(itemTypes: [REOPENED_EVENT]) { totalCount }
-                ${EVENTS}
               }
               ... on PullRequest {
                 id number title url state isDraft createdAt updatedAt closedAt mergedAt
@@ -103,15 +101,38 @@ export const PROJECT_ITEMS_QUERY = /* GraphQL */ `
                     author { __typename login ... on User { id name avatarUrl } }
                   }
                 }
-                readyEvents: timelineItems(itemTypes: [READY_FOR_REVIEW_EVENT], last: 1) {
-                  nodes { ... on ReadyForReviewEvent { createdAt } }
-                }
-                reopenEvents: timelineItems(itemTypes: [REOPENED_EVENT]) { totalCount }
-                ${EVENTS}
               }
             }
           }
         }
+      }
+    }
+    ${RATE}
+  }
+`
+
+/**
+ * Timeline sengaja TIDAK diambil di PROJECT_ITEMS_QUERY: untuk 100 item sekaligus GitHub bisa memotong
+ * timeline tanpa error (`totalCount` ikut salah), tergantung token. Ambil per kelompok kecil.
+ */
+export const TIMELINE_BATCH = 20
+
+export const ITEM_TIMELINES_QUERY = /* GraphQL */ `
+  query ItemTimelines($ids: [ID!]!) {
+    nodes(ids: $ids) {
+      __typename
+      ... on Issue {
+        id
+        reopenEvents: timelineItems(itemTypes: [REOPENED_EVENT]) { totalCount }
+        ${EVENTS}
+      }
+      ... on PullRequest {
+        id
+        readyEvents: timelineItems(itemTypes: [READY_FOR_REVIEW_EVENT], last: 1) {
+          nodes { ... on ReadyForReviewEvent { createdAt } }
+        }
+        reopenEvents: timelineItems(itemTypes: [REOPENED_EVENT]) { totalCount }
+        ${EVENTS}
       }
     }
     ${RATE}
@@ -193,7 +214,6 @@ export interface GhContent {
   mergedAt?: string | null
   assignees?: { nodes: (GhUser | null)[] }
   labels?: { nodes: ({ name: string } | null)[] }
-  timelineItems?: { totalCount: number }
   reopenEvents?: { totalCount: number }
   readyEvents?: { nodes: ({ createdAt?: string } | null)[] }
   events?: { nodes: (GhTimelineEvent | null)[] }
@@ -225,6 +245,10 @@ export interface ProjectItemsResponse {
       nodes: (GhProjectItem | null)[]
     }
   } | null
+}
+
+export interface ItemTimelinesResponse {
+  nodes: (Pick<GhContent, 'id' | 'events' | 'readyEvents' | 'reopenEvents'> | null)[]
 }
 
 export interface OrgMembersResponse {

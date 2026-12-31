@@ -6,12 +6,15 @@ import { computeStoryPoints, masterMap } from '../domain/storyPoint'
 import { GitHubError, createGraphQLClient, type GraphQLClient, type RateLimit } from './github'
 import { mapProjectItem } from './mapItem'
 import {
+  ITEM_TIMELINES_QUERY,
   ORG_MEMBERS_QUERY,
   PROJECT_ITEMS_QUERY,
   PROJECT_META_QUERY,
+  TIMELINE_BATCH,
   VIEWER_ORG_QUERY,
   type GhIteration,
   type GhProjectItem,
+  type ItemTimelinesResponse,
   type OrgMembersResponse,
   type ProjectItemsResponse,
   type ProjectMetaResponse,
@@ -49,6 +52,8 @@ export interface SyncSummary {
 }
 
 const PAGE_SIZE = 100
+/** Permintaan timeline paralel per halaman (dibatasi agar tidak kena secondary rate limit GitHub). */
+const TIMELINE_CONCURRENCY = 3
 
 function addDays(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`)
@@ -219,6 +224,7 @@ export async function runSync(db: KpiDb, config: AppConfig, opts: SyncOptions = 
         const conn = page.node?.items
         if (!conn) throw new GitHubError('not_found', `Item project "${p.title}" tidak dapat dibaca`)
 
+        await attachTimelines(client, conn.nodes)
         await upsertPage(db, p.id, conn.nodes, config, master, activeRunId)
         processed += conn.nodes.length
         cursor = conn.pageInfo.endCursor
@@ -313,6 +319,26 @@ export async function ensureStatusMappings(db: KpiDb, projectId: string, statuse
     }
   })
   if (fresh.length) await db.statusMappings.bulkPut(fresh)
+}
+
+/** Isi timeline (assign, status, reopen, ready) tiap issue/PR. Gagal bila tidak lengkap, agar riwayat lama tidak tertimpa data kosong. */
+async function attachTimelines(client: GraphQLClient, nodes: (GhProjectItem | null)[]) {
+  const contents = nodes.flatMap((n) => (n?.content && n.content.__typename !== 'DraftIssue' && n.type !== 'REDACTED' ? [n.content] : []))
+  const batches: (typeof contents)[] = []
+  for (let i = 0; i < contents.length; i += TIMELINE_BATCH) batches.push(contents.slice(i, i + TIMELINE_BATCH))
+  const worker = async () => {
+    for (let batch = batches.shift(); batch; batch = batches.shift()) {
+      const { data, errors } = await client.request<ItemTimelinesResponse>(ITEM_TIMELINES_QUERY, { ids: batch.map((c) => c.id) })
+      const byId = new Map(data.nodes.flatMap((n) => (n?.events ? [[n.id, n] as const] : [])))
+      if (errors?.length || batch.some((c) => !byId.has(c.id)))
+        throw new GitHubError('graphql', `Riwayat task dari GitHub tidak lengkap${errors?.length ? `: ${errors[0].message}` : ''}. Coba sync lagi.`)
+      for (const c of batch) {
+        const { events, readyEvents, reopenEvents } = byId.get(c.id)!
+        Object.assign(c, { events, readyEvents, reopenEvents })
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: TIMELINE_CONCURRENCY }, worker))
 }
 
 async function upsertPage(

@@ -43,7 +43,6 @@ function ghItem(id: string, fields: { status?: string; cat?: string; level?: str
       closedAt: fields.status === 'Done' ? updatedAt : null,
       assignees: { nodes: [{ id: 'U1', login: 'sari', name: 'Sari', avatarUrl: null }] },
       labels: { nodes: [{ name: 'frontend' }] },
-      timelineItems: { totalCount: 0 },
     },
   }
 }
@@ -52,6 +51,8 @@ interface Scenario {
   pages: GhProjectItem[][]
   failOnPage?: number
   status?: number
+  /** Tiket yang timeline-nya tidak dikembalikan GitHub. */
+  noTimeline?: string
 }
 
 function mockFetch(s: Scenario) {
@@ -83,6 +84,10 @@ function mockFetch(s: Scenario) {
           },
         },
       })
+    if (body.query.includes('ItemTimelines')) {
+      const byId = new Map(s.pages.flat().map((i) => [i.content!.id, i.content!]))
+      return json({ nodes: (body.variables.ids as string[]).map((id) => (id === s.noTimeline ? null : { id, events: byId.get(id)?.events ?? { nodes: [] }, reopenEvents: { totalCount: 0 } })) })
+    }
     if (body.query.includes('ProjectItems')) {
       const idx = body.variables.after ? Number(body.variables.after) : 0
       if (s.failOnPage === idx && !failed) {
@@ -90,7 +95,7 @@ function mockFetch(s: Scenario) {
         return new Response('{}', { status: 401 })
       }
       const hasNext = idx < s.pages.length - 1
-      return json({ node: { items: { totalCount: s.pages.flat().length, pageInfo: { hasNextPage: hasNext, endCursor: hasNext ? String(idx + 1) : null }, nodes: s.pages[idx] ?? [] } } })
+      return json({ node: { items: { totalCount: s.pages.flat().length, pageInfo: { hasNextPage: hasNext, endCursor: hasNext ? String(idx + 1) : null }, nodes: (s.pages[idx] ?? []).map((i) => ({ ...i, content: { ...i.content, events: undefined } })) } } })
     }
     throw new Error('query tak dikenal')
   }) as unknown as typeof fetch
@@ -173,6 +178,25 @@ describe('Sync engine', () => {
     ])
     expect((await db.workItems.get('A1'))?.assignEvents).toEqual([{ kind: 'assigned', login: 'sari', at: '2026-11-11T02:00:00Z', actor: 'lead' }])
     expect(workHours(h, (s) => s === 'In Progress', new Date('2026-12-01T00:00:00Z'), (await db.workItems.get('A1'))!, 'Asia/Jakarta')).toBe(2) // 10.00-12.30 WIB, dipotong istirahat 12.00
+  })
+
+  it('timeline diambil per kelompok kecil; bila tidak lengkap sync gagal dan riwayat lama tetap', async () => {
+    const items = Array.from({ length: 45 }, (_, i) => {
+      const it = ghItem(`A${i + 1}`, { status: 'Todo' })
+      it.content!.events = { nodes: [{ __typename: 'ProjectV2ItemStatusChangedEvent', createdAt: '2026-11-11T02:01:00Z', actor: null, previousStatus: '', status: 'Todo', project: { id: 'PVT_1' } }] }
+      return it
+    })
+    const ok = mockFetch({ pages: [items] })
+    expect((await runSync(db, config, opts(ok.fetchImpl))).ok).toBe(true)
+    expect(ok.calls.find((c) => c.query.includes('ProjectItems'))!.query).not.toContain('timelineItems')
+    const sizes = ok.calls.filter((c) => c.query.includes('ItemTimelines')).map((c) => (c.variables.ids as string[]).length)
+    expect(sizes).toEqual([20, 20, 5])
+    expect(await db.statusHistory.count()).toBe(45)
+
+    const r = await runSync(db, config, opts(mockFetch({ pages: [items], noTimeline: 'I_A7' }).fetchImpl))
+    expect(r.ok).toBe(false)
+    expect(r.errors[0]).toContain('tidak lengkap')
+    expect((await db.statusHistory.toArray()).map((h) => h.source)).toEqual(Array(45).fill('github_event'))
   })
 
   it('resumable: backfill terputus dilanjutkan dari cursor terakhir, tanpa soft delete keliru', async () => {

@@ -148,7 +148,7 @@ export function mapProjectItem(
     // PR non-draft tanpa event ready_for_review dianggap siap sejak dibuat.
     readyForReviewAt: type === 'pull_request' ? (readyAt ?? (c?.isDraft ? null : (c?.createdAt ?? null))) : null,
     isDraftPr: !!c?.isDraft,
-    reopenCount: c?.timelineItems?.totalCount ?? c?.reopenEvents?.totalCount ?? 0,
+    reopenCount: c?.reopenEvents?.totalCount ?? 0,
     assigneeIds: assignees.map((a) => a.id),
     labels: (c?.labels?.nodes ?? []).filter((l): l is { name: string } => !!l).map((l) => l.name),
     isDeleted: 0,
